@@ -3640,7 +3640,8 @@ h4,
   margin-left: 0;
 }
 
-.bcb-dropped {
+.bcb-dropped,
+.bcb-showdown-status {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -3662,6 +3663,18 @@ h4,
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+.bcb-showdown-status--alert {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.bcb-showdown-status--waiting {
+  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
 }
 
 .bcb-rejoined-pill {
@@ -3817,17 +3830,20 @@ h4,
   max-width: 100%;
 }
 
+/* Pass pointer hits through slot gaps left when a lifted selected card overlaps neighbours */
 .hand-card-slot {
   position: relative;
   flex-shrink: 0;
   z-index: 1;
+  pointer-events: none;
   touch-action: none;
   -webkit-user-select: none;
   user-select: none;
 }
 
-.hand-card-slot:has(.rummy-card.selected) {
-  z-index: 30;
+.hand-card-slot .rummy-card {
+  pointer-events: auto;
+  touch-action: none;
 }
 
 .hand-card-slot--drop-before::before,
@@ -3852,7 +3868,8 @@ h4,
   right: -2px;
 }
 
-.hand-card-slot--hidden-flight {
+.hand-card-slot--hidden-flight,
+.hand-card-slot--hidden-flight .rummy-card {
   opacity: 0;
   pointer-events: none;
 }
@@ -3913,7 +3930,7 @@ h4,
   animation: none;
   transform: translateY(calc(var(--hand-card-h, 72px) * -0.25));
   box-shadow: 0 14px 22px rgba(0, 0, 0, 0.55), 0 0 0 2px #f5d76e;
-  z-index: 30;
+  z-index: 1;
 }
 
 .hand-new-group-zone {

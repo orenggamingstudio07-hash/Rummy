@@ -397,7 +397,7 @@ export const ActionControls: React.FC = () => {
 
                 if (isWinner) {
                   return (
-                    <div style={{ color: '#fff', fontSize: '14px', fontWeight: 600 }}>
+                    <div className="bcb-showdown-status bcb-showdown-status--waiting" role="status">
                       You declared! Waiting for opponents to submit...
                     </div>
                   );
@@ -405,24 +405,14 @@ export const ActionControls: React.FC = () => {
 
                 if (gameState?.hasSubmittedMeld) {
                   return (
-                    <div style={{ color: '#fff', fontSize: '14px', fontWeight: 600 }}>
+                    <div className="bcb-showdown-status bcb-showdown-status--waiting" role="status">
                       Meld Submitted. Waiting for {declarePlayerName}...
                     </div>
                   );
                 }
 
                 return (
-                  <div
-                    style={{
-                      color: '#ef4444',
-                      fontSize: '14px',
-                      fontWeight: 600,
-                      background: 'rgba(239, 68, 68, 0.1)',
-                      padding: '6px 12px',
-                      borderRadius: '8px',
-                      border: '1px solid rgba(239, 68, 68, 0.3)',
-                    }}
-                  >
+                  <div className="bcb-showdown-status bcb-showdown-status--alert" role="status">
                     {declarePlayerName} declared! Group cards quickly!
                   </div>
                 );

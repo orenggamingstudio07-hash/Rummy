@@ -100,4 +100,49 @@ describe('ActionControls dropped/wrong-show status placement', () => {
     expect(droppedBadgePos).toBeGreaterThan(toolsStart);
     expect(html).toContain('Dropped · 20 pts · sitting out');
   });
+
+  it('uses responsive CSS pill classes instead of fixed 14px inline styles for SHOWDOWN status messages', async () => {
+    const fsSpec = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFileSync: (path: URL, enc: 'utf8') => string;
+    };
+    const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+
+    expect(css).toContain('.bcb-showdown-status');
+    expect(css).toContain('.bcb-showdown-status--alert');
+    expect(css).toContain('.bcb-showdown-status--waiting');
+
+    storeState.gameState = makeView({
+      gameStatus: 'SHOWDOWN',
+      viewerStatus: 'ACTIVE',
+      winnerId: 'P2',
+      hasSubmittedMeld: false,
+      opponents: [
+        {
+          playerId: 'P2',
+          displayName: 'Sai Desai',
+          seatIndex: 1,
+          cardCount: 13,
+          status: 'ACTIVE',
+          score: 0,
+          isBot: false,
+        },
+      ],
+    });
+
+    const alertHtml = renderToStaticMarkup(React.createElement(ActionControls));
+    expect(alertHtml).toContain('class="bcb-showdown-status bcb-showdown-status--alert"');
+    expect(alertHtml).toContain('Sai Desai declared! Group cards quickly!');
+    expect(alertHtml).not.toContain('font-size:14px');
+
+    storeState.gameState = makeView({
+      gameStatus: 'SHOWDOWN',
+      viewerStatus: 'ACTIVE',
+      winnerId: 'P1',
+    });
+    const winnerHtml = renderToStaticMarkup(React.createElement(ActionControls));
+    expect(winnerHtml).toContain('class="bcb-showdown-status bcb-showdown-status--waiting"');
+    expect(winnerHtml).toContain('You declared! Waiting for opponents to submit...');
+    expect(winnerHtml).not.toContain('font-size:14px');
+  });
 });

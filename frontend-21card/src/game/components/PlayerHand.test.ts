@@ -110,4 +110,38 @@ describe('PlayerHand group status labels', () => {
     const html = renderToStaticMarkup(React.createElement(PlayerHand, { arrivingCount: 3 }));
     expect(html).not.toContain('hand-group-label');
   });
+
+  it('keeps overlapped unselected cards reachable when neighbours are selected', async () => {
+    const fsSpec = 'node:fs';
+    const { readFileSync } = (await import(/* @vite-ignore */ fsSpec)) as {
+      readFileSync: (path: URL, enc: 'utf8') => string;
+    };
+    const handCss = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
+
+    storeState.groups = [
+      {
+        id: 'g-overlap',
+        cards: [
+          card('C1', 'TWO', 'HEARTS'),
+          card('C2', 'FOUR', 'HEARTS'),
+          card('C3', 'JACK', 'DIAMONDS'),
+        ],
+        groupType: 'INVALID',
+        deadwoodPoints: 6,
+      },
+    ];
+    storeState.selectedCardIds = ['C1', 'C3'];
+
+    const html = renderToStaticMarkup(React.createElement(PlayerHand));
+    expect(html).toContain('id="card-C1"');
+    expect(html).toContain('id="card-C2"');
+    expect(html).toContain('id="card-C3"');
+
+    // Empty slot area beneath a lifted selected card must not intercept taps meant for cards underneath
+    expect(handCss).toMatch(/\.hand-card-slot\s*\{[^}]*pointer-events:\s*none/s);
+    expect(handCss).toMatch(/\.hand-card-slot\s+\.rummy-card\s*\{[^}]*pointer-events:\s*auto/s);
+    // Selected cards must preserve natural left-to-right stacking order so adjacent cards keep an exposed slice
+    expect(handCss).not.toContain('.hand-card-slot:has(.rummy-card.selected)');
+    expect(handCss).toMatch(/\.player-hand-tray\s+\.rummy-card\.selected[\s\S]*?z-index:\s*1;/);
+  });
 });
