@@ -3588,8 +3588,8 @@ h4,
   overflow-x: auto;
   overflow-y: hidden;
   gap: var(--hand-group-gap, clamp(6px, 1.2cqw, 12px));
-  /* Room above the fans proportional to card height so a picked card can rise cleanly */
-  padding: clamp(14px, calc(var(--hand-card-h, 72px) * 0.28), 52px) 6px 2px;
+  /* Room above the fans proportional to card height so a picked card and group badge rise cleanly */
+  padding: clamp(16px, calc(var(--hand-card-h, 72px) * 0.30), 56px) 6px 2px;
   flex: 1;
   min-height: 0;
   width: 100%;
@@ -3719,18 +3719,52 @@ h4,
 }
 
 .hand-group-label {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  border: none;
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
-  font-size: var(--ui-font-sm, 11px);
-  font-weight: 650;
-  letter-spacing: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(1.5px, 0.3cqh, 3px) clamp(5px, 0.75cqw, 9px);
+  margin-bottom: clamp(1px, 0.25cqh, 3px);
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(5, 16, 11, 0.82);
+  color: #e2e8f0;
+  font-size: clamp(6.5px, min(0.88cqw, 1.75cqh), 11px);
+  font-weight: 750;
+  letter-spacing: 0.02em;
   text-transform: none;
-  line-height: 1.2;
+  line-height: 1.15;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  transition: transform 0.14s ease;
+}
+
+.hand-group:has(.rummy-card.selected) .hand-group-label {
+  transform: translateY(calc(var(--hand-card-h, 72px) * -0.25));
+}
+
+.hand-group-label--pure_sequence {
+  color: #6ee7b7;
+  background: rgba(6, 78, 59, 0.86);
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+.hand-group-label--impure_sequence {
+  color: #fde68a;
+  background: rgba(120, 53, 15, 0.84);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.hand-group-label--set {
+  color: #93c5fd;
+  background: rgba(30, 58, 138, 0.84);
+  border-color: rgba(96, 165, 250, 0.55);
+}
+
+.hand-group-label--invalid {
+  color: #fca5a5;
+  background: rgba(69, 10, 10, 0.84);
+  border-color: rgba(248, 113, 113, 0.45);
 }
 
 .hand-group-add-btn {

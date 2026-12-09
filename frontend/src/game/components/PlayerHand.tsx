@@ -5,6 +5,14 @@ import { Plus } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { getTableRotationDegrees, TURN_FLIGHT_MS } from '../utils/dealAnimationGeometry';
 import { computeHandCardMetrics } from '../utils/handCardLayout';
+import type { GroupValidationType } from '../types/game';
+
+const GROUP_TYPE_LABELS: Record<GroupValidationType, string> = {
+  PURE_SEQUENCE: 'Pure',
+  IMPURE_SEQUENCE: 'Impure',
+  SET: 'Set',
+  INVALID: 'Not Group',
+};
 
 const DND_MIME = 'application/x-rummy-cards';
 const DRAG_THRESHOLD_PX = 10;
@@ -620,6 +628,12 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
             return null;
           }
 
+          const groupHiddenInFlight =
+            visibleCards.length > 0 &&
+            visibleCards.every(
+              (c) => drawStage?.phase === 'FLYING' && drawStage.cardId === c.instanceId,
+            );
+
           return (
             <div
               key={group.id}
@@ -630,6 +644,14 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
               onDragLeave={(e) => handleDragLeave(e, group.id)}
               onDrop={(e) => handleDropOnGroup(e, group.id)}
             >
+              {!isDealing && visibleCards.length > 0 && !groupHiddenInFlight && (
+                <div
+                  className={`hand-group-label hand-group-label--${group.groupType.toLowerCase()}`}
+                  aria-label={`Group status: ${GROUP_TYPE_LABELS[group.groupType]}`}
+                >
+                  {GROUP_TYPE_LABELS[group.groupType]}
+                </div>
+              )}
               <div
                 className="hand-group-cards"
                 style={{
