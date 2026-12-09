@@ -46,7 +46,7 @@ public final class GameStateSnapshots {
         GameStateSnapshot.Turn turn = t == null ? null : new GameStateSnapshot.Turn(
                 t.getTurnNumber(), t.getCurrentPlayerId(), t.getPhase().name(),
                 instant(t.getTurnStartedAt()), instant(t.getTurnDeadline()),
-                t.getDrawnCardInstanceId(), t.isDrawnFromDiscard(), t.isExtraTime());
+                t.getDrawnCardInstanceId(), t.isDrawnFromDiscard(), t.isExtraTime(), t.isAutoPlayPending());
         List<List<String>> winningGroups = null;
         if (s.getWinningGroups() != null) {
             winningGroups = new ArrayList<>();
@@ -82,7 +82,7 @@ public final class GameStateSnapshots {
         GameStateSnapshot.Turn t = snap.turn();
         TurnState turn = t == null ? null : new TurnState(t.turnNumber(), t.currentPlayerId(),
                 TurnPhase.valueOf(t.phase()), instant(t.startedAt()), instant(t.deadline()),
-                t.drawnCardInstanceId(), t.drawnFromDiscard(), t.extraTime());
+                t.drawnCardInstanceId(), t.drawnFromDiscard(), t.extraTime(), t.autoPlayPending());
         List<CardGroup> winningGroups = null;
         if (snap.winningGroups() != null) {
             winningGroups = new ArrayList<>();

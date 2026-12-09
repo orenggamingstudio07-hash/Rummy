@@ -170,6 +170,10 @@ export interface PlayerGameView {
   /** Server-computed ms elapsed since current deal started, and total deal window in ms. */
   dealElapsedMs?: number | null;
   dealDurationMs?: number | null;
+  /** Server-computed seconds remaining while WAITING_FOR_PLAYERS lobby waits to deal. */
+  waitSecondsRemaining?: number | null;
+  /** True while timeout auto-play has drawn from closed deck and pauses briefly before discarding. */
+  inAutoPlay?: boolean;
 }
 
 export interface SplitView {

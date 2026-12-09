@@ -132,11 +132,52 @@ describe('startQuickMatchFromTable', () => {
       rulesetId: 'POINTS_13',
       stakeTier: 8,
       maxPlayers: 6,
-      fastMatch: true,
+      fastMatch: false,
     });
     expect(useGameStore.getState().tableId).toBe('TBL_MM_FAST99');
     expect(useGameStore.getState().hasJoinedTable).toBe(true);
     expect(useGameStore.getState().pendingFreshDealTableId).toBe('TBL_MM_FAST99');
     expect(joinSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves 6-player queue when fewer than 5 players remain seated during Change Table', async () => {
+    vi.spyOn(socketClient, 'leaveTableOnly').mockResolvedValue();
+    vi.spyOn(socketClient, 'joinNextTournamentTable').mockImplementation(() => {});
+
+    let capturedJoinBody: Record<string, unknown> | null = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes('/api/wallet/balance')) {
+        return new Response(JSON.stringify({ balance: 250 }), { status: 200 });
+      }
+      if (url.includes('/api/matchmaking/join')) {
+        capturedJoinBody = JSON.parse(String(init?.body ?? '{}'));
+        return new Response(
+          JSON.stringify({
+            status: 'MATCHED',
+            matchedTableId: 'TBL_MM_6P',
+            matchedServerId: 'node-1',
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    const res = await startQuickMatchFromTable({
+      mode: 'change-table',
+      leaveFirst: true,
+      rulesetId: 'POINTS_13',
+      entryFee: 8,
+      maxPlayers: 4,
+    });
+
+    expect(res).toEqual({ ok: true, tableId: 'TBL_MM_6P' });
+    expect(capturedJoinBody).toMatchObject({
+      rulesetId: 'POINTS_13',
+      stakeTier: 8,
+      maxPlayers: 6,
+      fastMatch: false,
+    });
   });
 });

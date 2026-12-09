@@ -268,5 +268,28 @@ export function detectTurnCardTransition(
     };
   }
 
+  if (
+    (prev.turnPhase === 'AWAITING_DRAW' || prev.turnPhase === 'DRAW') &&
+    (next.turnPhase === 'AWAITING_DRAW' || next.turnPhase === 'DRAW') &&
+    prev.activePlayerId &&
+    next.topDiscard &&
+    next.lastDiscardAuto &&
+    (nextDiscardLen > prevDiscardLen ||
+      next.topDiscard.instanceId !== prev.topDiscard?.instanceId)
+  ) {
+    const actorId = prev.activePlayerId;
+    const isSelf = actorId === next.viewerPlayerId;
+    return {
+      kind: 'DISCARD',
+      playerId: actorId,
+      isSelf,
+      fromSelectors: ['#deck-closed'],
+      toSelectors: ['#pile-discard'],
+      faceUpCard: next.topDiscard,
+      prevTopDiscard: prev.topDiscard,
+      isAutoDiscard: true,
+    };
+  }
+
   return null;
 }

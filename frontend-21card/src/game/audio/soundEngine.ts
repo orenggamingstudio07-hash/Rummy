@@ -290,6 +290,13 @@ class SoundEngine {
     this.playVoiceClip('wrong_show', 0.88);
   }
 
+  /** Announce that timeout auto-play is running for the idle player on the table. */
+  playAutoPlay(): void {
+    if (this.muted || !this.voiceEnabled || typeof window === 'undefined') return;
+    this.voiceQueue = this.voiceQueue.filter((item) => item.slug !== 'auto_play');
+    this.queueVoiceClip('auto_play', 0.88);
+  }
+
   /** Play a pre-recorded dealer voice clip cleanly (optionally clearing pending queued clips). */
   playVoiceClip(slug: string, volume = 0.74, clearQueue = true): void {
     if (this.muted || !this.voiceEnabled || typeof window === 'undefined') return;

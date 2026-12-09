@@ -208,4 +208,43 @@ class MatchmakingServiceTest {
             prodTimingService.shutdown();
         }
     }
+
+    @Test
+    @DisplayName("Default Change Table / lobby match holds the 15s countdown and lets a later real user join the same table")
+    void defaultLobbyHolds15sAndMatchesRealPlayer() throws InterruptedException {
+        MatchmakingService prodTimingService = new MatchmakingService(
+                tableManager, routingRegistry, presenceService,
+                15_000L, 45_000L, 100L, 60L, 15_000L
+        );
+        try {
+            MatchmakingRequest firstReq = new MatchmakingRequest("USR_CH1", "Player One", "INDIAN_POINTS", 100, 2, true);
+            firstReq.setFastMatch(false);
+            MatchmakingTicket t1 = prodTimingService.enqueue(firstReq);
+
+            TableActor table = tableManager.getTable(t1.getMatchedTableId()).orElseThrow();
+            seatHuman(table, "USR_CH1", "Player One");
+
+            // Wait past humanOnlyMs so a bot temporarily fills seat 1, while 15s lobby hold remains open
+            waitUntil(() -> table.countBots() == 1, 500);
+            assertThat(table.countBots()).isEqualTo(1);
+            assertThat(table.getState().getStatus()).isEqualTo(GameStatus.WAITING_FOR_PLAYERS);
+
+            var viewDuringWait = com.rummy.engine.model.PlayerGameView.from(
+                    table.getState(), "USR_CH1", 0, java.util.List.of(), null, null, 0, java.util.List.of(), 1, 100,
+                    new com.rummy.engine.model.PlayerGameView.TableExtras(0, false, null, null, 14)
+            );
+            assertThat(viewDuringWait.waitSecondsRemaining()).isEqualTo(14);
+
+            // Second real user switches table -> must join USR_CH1's open table and evict the bot
+            MatchmakingRequest secondReq = new MatchmakingRequest("USR_CH2", "Player Two", "INDIAN_POINTS", 100, 2, true);
+            secondReq.setFastMatch(false);
+            MatchmakingTicket t2 = prodTimingService.enqueue(secondReq);
+
+            assertThat(t2.getMatchedTableId()).isEqualTo(t1.getMatchedTableId());
+            assertThat(table.countBots()).isZero();
+            assertThat(table.getState().getStatus()).isEqualTo(GameStatus.WAITING_FOR_PLAYERS);
+        } finally {
+            prodTimingService.shutdown();
+        }
+    }
 }

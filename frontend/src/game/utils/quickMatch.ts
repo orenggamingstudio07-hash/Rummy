@@ -74,7 +74,7 @@ export async function startQuickMatchFromTable(options: QuickMatchOptions): Prom
   const rulesetId = options.rulesetId || store.lastGameConfig?.rulesetId || 'POINTS_13';
   const entryFee = Math.max(0, Number(options.entryFee) || 0);
   const rawMax = Math.max(2, Number(options.maxPlayers) || 2);
-  const normalizedMaxPlayers = rawMax >= 5 && !isTwoPlayerOnly(rulesetId) ? 6 : 2;
+  const normalizedMaxPlayers = rawMax >= 3 && !isTwoPlayerOnly(rulesetId) ? 6 : 2;
   const contextLabel = options.mode === 'change-table' ? 'switch to a new table' : 'start the next game';
   let leftOldTable = false;
 
@@ -137,7 +137,7 @@ export async function startQuickMatchFromTable(options: QuickMatchOptions): Prom
       stakeTier: entryFee,
       maxPlayers: normalizedMaxPlayers,
       allowAiFallback: true,
-      fastMatch: true,
+      fastMatch: false,
     });
 
     let res: Response | null = null;

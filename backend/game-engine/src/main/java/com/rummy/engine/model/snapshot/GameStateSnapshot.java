@@ -58,6 +58,18 @@ public record GameStateSnapshot(
             String deadline,
             String drawnCardInstanceId,
             boolean drawnFromDiscard,
-            boolean extraTime) {
+            boolean extraTime,
+            boolean autoPlayPending) {
+        public Turn(
+                int turnNumber,
+                String currentPlayerId,
+                String phase,
+                String startedAt,
+                String deadline,
+                String drawnCardInstanceId,
+                boolean drawnFromDiscard,
+                boolean extraTime) {
+            this(turnNumber, currentPlayerId, phase, startedAt, deadline, drawnCardInstanceId, drawnFromDiscard, extraTime, false);
+        }
     }
 }

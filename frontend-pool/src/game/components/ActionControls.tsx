@@ -12,7 +12,6 @@ import {
   Sparkles,
   LogOut,
   RefreshCw,
-  Play,
 } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { isDiscardPhase, isDrawPhase } from '../utils/turnPhase';
@@ -38,7 +37,6 @@ export const ActionControls: React.FC = () => {
     dealInProgress,
     lastGameConfig,
     currency,
-    startAfterDropQueued,
   } = useGameStore();
   const currencySym = formatCurrencySymbol(currency || getCurrencyCode());
   const [confirmRejoinOpen, setConfirmRejoinOpen] = React.useState(false);
@@ -179,11 +177,6 @@ export const ActionControls: React.FC = () => {
     }
   };
 
-  const handleStartAfterDrop = () => {
-    soundEngine.play('click');
-    socketClient.startAfterDrop();
-  };
-
   const isTopDiscardJoker = !!(gameState.topDiscard && isJoker(gameState.topDiscard, wildJoker));
   const openCardPickable = gameState.topDiscardPickable ?? !isTopDiscardJoker;
 
@@ -256,41 +249,24 @@ export const ActionControls: React.FC = () => {
             </div>
           )}
 
-          {!viewerIsEliminated && droppedOut && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
-              <div className="bcb-dropped">
-                {gameState?.viewerWrongShow ? 'Wrong show' : 'Dropped'} · {gameState?.viewerScore ?? 0} pts · sitting out
-              </div>
-              {viewerIsDropped && gameStatus === 'IN_PROGRESS' && (
-                <>
-                  {!isPrivateRoom && !isScheduledTournament && (
-                    <button
-                      id="btn-dropped-change-table"
-                      type="button"
-                      className="bcb-action"
-                      onClick={() => void handleChangeTableAfterDrop()}
-                      disabled={switchingTable}
-                      title="Leave this hand and join a new table at the same stake"
-                    >
-                      <RefreshCw size={16} />
-                      {switchingTable ? 'Switching…' : 'Change Table'}
-                    </button>
-                  )}
-                  <button
-                    id="btn-dropped-start"
-                    type="button"
-                    className="bcb-action bcb-action--primary"
-                    onClick={handleStartAfterDrop}
-                    disabled={switchingTable || startAfterDropQueued}
-                    title="Finish bots hand or queue start for next game"
-                  >
-                    <Play size={16} />
-                    {startAfterDropQueued ? 'Waiting Hand…' : 'Start'}
-                  </button>
-                </>
-              )}
-            </div>
-          )}
+          {!viewerIsEliminated &&
+            droppedOut &&
+            viewerIsDropped &&
+            gameStatus === 'IN_PROGRESS' &&
+            !isPrivateRoom &&
+            !isScheduledTournament && (
+              <button
+                id="btn-dropped-change-table"
+                type="button"
+                className="bcb-action"
+                onClick={() => void handleChangeTableAfterDrop()}
+                disabled={switchingTable}
+                title="Leave this hand and join a new table at the same stake"
+              >
+                <RefreshCw size={16} />
+                {switchingTable ? 'Switching…' : 'Change Table'}
+              </button>
+            )}
 
           {gameStatus === 'IN_PROGRESS' && dealInProgress && (
             <div
@@ -497,10 +473,10 @@ export const ActionControls: React.FC = () => {
                 <TurnTimerRing
                   turnDeadline={gameStatus === 'SHOWDOWN' ? (gameState.showdownDeadline ?? null) : (gameState.turnDeadline ?? null)}
                   strokeWidth={4.5}
-                  totalDurationSeconds={gameStatus === 'SHOWDOWN' ? 30 : 45}
+                  totalDurationSeconds={gameStatus === 'SHOWDOWN' ? 30 : gameState.inAutoPlay ? 3 : 30}
                   showBadge={false}
-                  enableTickSound={true}
-                  enableDiscardVoiceReminder={discardPhase && gameStatus === 'IN_PROGRESS' && !viewerIsEliminated && !droppedOut}
+                  enableTickSound={!gameState.inAutoPlay}
+                  enableDiscardVoiceReminder={discardPhase && gameStatus === 'IN_PROGRESS' && !viewerIsEliminated && !droppedOut && !gameState.inAutoPlay}
                   extraTime={!!gameState.inExtraTime && gameStatus !== 'SHOWDOWN'}
                 />
               </div>
@@ -547,6 +523,11 @@ export const ActionControls: React.FC = () => {
         </div>
 
         <div className="bcb-tools">
+          {!viewerIsEliminated && droppedOut && (
+            <div className="bcb-dropped" role="status">
+              {gameState?.viewerWrongShow ? 'Wrong show' : 'Dropped'} · {gameState?.viewerScore ?? 0} pts · sitting out
+            </div>
+          )}
           {!droppedOut && (
             <button
               id="btn-group-cards"

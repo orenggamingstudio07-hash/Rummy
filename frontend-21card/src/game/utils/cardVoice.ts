@@ -21,6 +21,7 @@ const VOICE_SUITS = ['SPADES', 'HEARTS', 'DIAMONDS', 'CLUBS'] as const;
 export const VOICE_EXTRA_SLUGS = [
   'your_turn',
   'please_discard',
+  'auto_play',
   'wrong_show',
   'joker',
   'printed_joker',

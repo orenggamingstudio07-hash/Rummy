@@ -400,7 +400,9 @@ public class MatchmakingService {
 
     private boolean canAccept(OpenTable open) {
         if (open.seatingClosed) return false;
-        if (Duration.between(open.openedAt, Instant.now()).toMillis() >= open.dealDelayMs) return false;
+        long elapsedMs = Duration.between(open.openedAt, Instant.now()).toMillis();
+        long joinCutoffMs = Math.max(0L, open.dealDelayMs - Math.min(500L, open.dealDelayMs / 5));
+        if (elapsedMs >= joinCutoffMs) return false;
         Optional<TableActor> actorOpt = tableManager.getTable(open.tableId);
         if (actorOpt.isEmpty() || !actorOpt.get().isSeatingOpen()) return false;
         return hasRoomWithoutEvict(open) || actorOpt.get().countBots() > 0;

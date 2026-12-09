@@ -155,6 +155,30 @@ export const TurnCardFlightLayer: React.FC<TurnCardFlightLayerProps> = ({
       soundEngine.playVoiceClip('dropped');
     }
 
+    const startedSelfAutoPlay = Boolean(
+      !dealPlaying &&
+        !isPageHidden &&
+        prevView &&
+        prevView.gameStatus === 'IN_PROGRESS' &&
+        !prevView.inAutoPlay &&
+        gameState.inAutoPlay &&
+        gameState.activePlayerId === gameState.viewerPlayerId,
+    );
+    if (startedSelfAutoPlay) {
+      const autoNoticeId = ++flightSeqRef.current;
+      setAutoNotice({
+        id: autoNoticeId,
+        text: 'Auto play working · Drew card from closed deck',
+      });
+      const autoNoticeTimer = window.setTimeout(() => {
+        timeoutsRef.current.delete(autoNoticeTimer);
+        setAutoNotice((cur) => (cur?.id === autoNoticeId ? null : cur));
+      }, 2500);
+      timeoutsRef.current.add(autoNoticeTimer);
+      soundEngine.play('draw');
+      soundEngine.playAutoPlay();
+    }
+
     const move = detectTurnCardTransition(prevView, gameState, dealPlaying);
     if (!move || isPageHidden) {
       if (newlyDroppedOpponent && becameMyTurn) {
@@ -166,7 +190,7 @@ export const TurnCardFlightLayer: React.FC<TurnCardFlightLayerProps> = ({
       soundEngine.playTurnPrompt(true);
     }
 
-    if (!move.isSelf) {
+    if (!move.isSelf || (move.kind === 'DISCARD' && move.isAutoDiscard)) {
       const launchSound =
         move.kind === 'DISCARD'
           ? 'throw'
@@ -182,6 +206,9 @@ export const TurnCardFlightLayer: React.FC<TurnCardFlightLayerProps> = ({
         prevTopDiscard: move.prevTopDiscard,
       });
       if (move.isAutoDiscard && !isPageHidden) {
+        if (move.isSelf && !prevView?.inAutoPlay) {
+          soundEngine.playAutoPlay();
+        }
         const cardText = formatShortCardLabel(move.faceUpCard);
         const actorName = move.isSelf
           ? null
@@ -189,7 +216,7 @@ export const TurnCardFlightLayer: React.FC<TurnCardFlightLayerProps> = ({
         const noticeId = ++flightSeqRef.current;
         setAutoNotice({
           id: noticeId,
-          text: move.isSelf ? `Time out · ${cardText} auto-discarded` : `${actorName} timed out · ${cardText} auto-discarded`,
+          text: move.isSelf ? `Auto play · ${cardText} discarded` : `${actorName} timed out · ${cardText} auto-discarded`,
         });
         const noticeTimer = window.setTimeout(() => {
           timeoutsRef.current.delete(noticeTimer);
@@ -212,7 +239,7 @@ export const TurnCardFlightLayer: React.FC<TurnCardFlightLayerProps> = ({
       if (!table) {
         clearDiscardOverlayIfMatching(move);
         if (move.kind === 'DISCARD' && move.faceUpCard) {
-          soundEngine.playCardCallout(move.faceUpCard, !move.isSelf);
+          soundEngine.playCardCallout(move.faceUpCard, !move.isSelf || Boolean(move.isAutoDiscard));
         }
         if (becameMyTurn && move.kind === 'DISCARD') {
           soundEngine.playTurnPrompt(true);
@@ -225,7 +252,7 @@ export const TurnCardFlightLayer: React.FC<TurnCardFlightLayerProps> = ({
       if (!from || !to) {
         clearDiscardOverlayIfMatching(move);
         if (move.kind === 'DISCARD' && move.faceUpCard) {
-          soundEngine.playCardCallout(move.faceUpCard, !move.isSelf);
+          soundEngine.playCardCallout(move.faceUpCard, !move.isSelf || Boolean(move.isAutoDiscard));
         }
         if (becameMyTurn && move.kind === 'DISCARD') {
           soundEngine.playTurnPrompt(true);
@@ -269,7 +296,7 @@ export const TurnCardFlightLayer: React.FC<TurnCardFlightLayerProps> = ({
         const revealTimer = window.setTimeout(() => {
           timeoutsRef.current.delete(revealTimer);
           clearDiscardOverlayIfMatching(move);
-          soundEngine.playCardCallout(landedCard, !move.isSelf);
+          soundEngine.playCardCallout(landedCard, !move.isSelf || Boolean(move.isAutoDiscard));
           if (becameMyTurn) {
             soundEngine.playTurnPrompt(true);
           }

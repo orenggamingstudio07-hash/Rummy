@@ -264,4 +264,88 @@ describe('detectTurnCardTransition', () => {
     expect(move?.isAutoDiscard).toBe(true);
     expect(move?.fromSelectors).toEqual(['#card-C_DRAWN', '#seat-self']);
   });
+
+  it('animates closed-deck auto-draw and discard from the closed deck when timing out before draw', () => {
+    const oldOpen = card('C_OPEN_1', 'ACE', 'SPADES');
+    const autoClosed = card('C_CLOSED_AUTO', 'SEVEN', 'HEARTS');
+    const prev = makeView({
+      activePlayerId: 'P1',
+      isMyTurn: true,
+      turnPhase: 'AWAITING_DRAW',
+      topDiscard: oldOpen,
+      discardHistory: [oldOpen],
+      closedDeckRemaining: 50,
+    });
+    const next = makeView({
+      sequence: 16,
+      activePlayerId: 'P2',
+      isMyTurn: false,
+      turnPhase: 'AWAITING_DRAW',
+      topDiscard: autoClosed,
+      discardHistory: [oldOpen, autoClosed],
+      closedDeckRemaining: 49,
+      lastDiscardAuto: true,
+    });
+
+    const move = detectTurnCardTransition(prev, next);
+    expect(move).not.toBeNull();
+    expect(move?.kind).toBe('DISCARD');
+    expect(move?.isSelf).toBe(true);
+    expect(move?.isAutoDiscard).toBe(true);
+    expect(move?.fromSelectors).toEqual(['#deck-closed']);
+    expect(move?.faceUpCard?.instanceId).toBe('C_CLOSED_AUTO');
+  });
+
+  it('animates staged auto-play: closed-deck draw first, then auto-discard onto open pile', () => {
+    const oldOpen = card('C_OPEN_1', 'ACE', 'SPADES');
+    const autoClosed = card('C_CLOSED_AUTO', 'SEVEN', 'HEARTS');
+    const step0 = makeView({
+      sequence: 10,
+      activePlayerId: 'P1',
+      isMyTurn: true,
+      turnPhase: 'AWAITING_DRAW',
+      topDiscard: oldOpen,
+      discardHistory: [oldOpen],
+      closedDeckRemaining: 50,
+      inAutoPlay: false,
+    });
+    const step1 = makeView({
+      sequence: 11,
+      activePlayerId: 'P1',
+      isMyTurn: true,
+      turnPhase: 'AWAITING_DISCARD',
+      hand: [autoClosed],
+      drawnCardInstanceId: 'C_CLOSED_AUTO',
+      topDiscard: oldOpen,
+      discardHistory: [oldOpen],
+      closedDeckRemaining: 49,
+      inAutoPlay: true,
+      lastDiscardAuto: false,
+    });
+    const step2 = makeView({
+      sequence: 12,
+      activePlayerId: 'P2',
+      isMyTurn: false,
+      turnPhase: 'AWAITING_DRAW',
+      hand: [],
+      topDiscard: autoClosed,
+      discardHistory: [oldOpen, autoClosed],
+      closedDeckRemaining: 49,
+      inAutoPlay: false,
+      lastDiscardAuto: true,
+    });
+
+    const drawMove = detectTurnCardTransition(step0, step1);
+    expect(drawMove).not.toBeNull();
+    expect(drawMove?.kind).toBe('DRAW_CLOSED');
+    expect(drawMove?.isSelf).toBe(true);
+    expect(drawMove?.fromSelectors).toEqual(['#deck-closed']);
+
+    const discardMove = detectTurnCardTransition(step1, step2);
+    expect(discardMove).not.toBeNull();
+    expect(discardMove?.kind).toBe('DISCARD');
+    expect(discardMove?.isSelf).toBe(true);
+    expect(discardMove?.isAutoDiscard).toBe(true);
+    expect(discardMove?.fromSelectors).toEqual(['#card-C_CLOSED_AUTO', '#seat-self']);
+  });
 });

@@ -20,7 +20,7 @@ export const TurnTimerRing: React.FC<TurnTimerRingProps> = ({
   turnDeadline,
   size,
   strokeWidth = 4.5,
-  totalDurationSeconds = 45,
+  totalDurationSeconds = 30,
   showText = false,
   showBadge = false,
   enableTickSound = false,

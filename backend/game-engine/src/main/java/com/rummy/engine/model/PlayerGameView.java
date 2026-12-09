@@ -83,12 +83,26 @@ public record PlayerGameView(
         /** True when the most recent discard was triggered automatically on turn timeout. */
         boolean lastDiscardAuto,
         /** True when the viewer was penalized for an invalid/wrong declaration in this deal. */
-        boolean viewerWrongShow
+        boolean viewerWrongShow,
+        /** Remaining seconds before a WAITING_FOR_PLAYERS lobby deals (null outside held lobbies). */
+        Integer waitSecondsRemaining,
+        /** True while timeout auto-play has drawn a closed-deck card and is pausing briefly before discarding it. */
+        boolean inAutoPlay
 ) implements Serializable {
 
     /** Table facts the engine state does not hold: the pool rejoin window, the prize and any split offer. */
-    public record TableExtras(int rejoinCutoff, boolean rejoinOpen, java.math.BigDecimal prizePool, SplitView split) {
-        public static final TableExtras NONE = new TableExtras(0, false, null, null);
+    public record TableExtras(
+            int rejoinCutoff,
+            boolean rejoinOpen,
+            java.math.BigDecimal prizePool,
+            SplitView split,
+            Integer waitSecondsRemaining
+    ) {
+        public static final TableExtras NONE = new TableExtras(0, false, null, null, null);
+
+        public TableExtras(int rejoinCutoff, boolean rejoinOpen, java.math.BigDecimal prizePool, SplitView split) {
+            this(rejoinCutoff, rejoinOpen, prizePool, split, null);
+        }
     }
 
     /**
@@ -124,7 +138,34 @@ public record PlayerGameView(
                 0, false, false, null, null, null, null, false, null, null, null,
                 inferManualDropAllowed(rulesetId, totalDeals, opponents),
                 false,
+                false,
+                null,
                 false);
+    }
+
+    public PlayerGameView(
+            String tableId, String gameId, String viewerPlayerId, GameStatus gameStatus, long sequence,
+            List<CardInstance> hand, List<OpponentView> opponents, CardInstance topDiscard, CardInstance cutJoker,
+            int closedDeckRemaining, String activePlayerId, TurnPhase turnPhase, Instant turnDeadline, boolean isMyTurn,
+            String winnerId, List<CardInstance> discardHistory, int viewerScore, PlayerStatus viewerStatus,
+            List<CardGroup> winningGroups, int viewerSeatIndex, String rulesetId, int dealNumber, int eliminationThreshold,
+            int viewerCumulativeScore, boolean viewerIsEliminated, List<PlayerStanding> standings,
+            List<DealScoreRecord> dealHistory, Integer nextDealCountdown, String tournamentWinnerId, int dealerSeatIndex,
+            boolean canRejoin, int rejoinScore, int rejoinFee, List<String> freshlyEliminatedNames, int totalDeals,
+            long viewerChipBalance, boolean hasTakenFirstTurn, String drawnCardInstanceId, boolean isDrawnFromDiscard,
+            boolean firstDropAvailable, int stakeTier, boolean inExtraTime, boolean topDiscardPickable,
+            java.math.BigDecimal prizePool, SplitView split, Instant showdownDeadline, String closureReason,
+            boolean hasSubmittedMeld, Map<String, List<CardGroup>> submittedMelds,
+            Long dealElapsedMs, Long dealDurationMs, boolean manualDropAllowed, boolean lastDiscardAuto,
+            boolean viewerWrongShow) {
+        this(tableId, gameId, viewerPlayerId, gameStatus, sequence, hand, opponents, topDiscard, cutJoker, closedDeckRemaining,
+                activePlayerId, turnPhase, turnDeadline, isMyTurn, winnerId, discardHistory, viewerScore, viewerStatus,
+                winningGroups, viewerSeatIndex, rulesetId, dealNumber, eliminationThreshold, viewerCumulativeScore, viewerIsEliminated,
+                standings, dealHistory, nextDealCountdown, tournamentWinnerId, dealerSeatIndex, canRejoin, rejoinScore, rejoinFee,
+                freshlyEliminatedNames, totalDeals, viewerChipBalance, hasTakenFirstTurn, drawnCardInstanceId, isDrawnFromDiscard,
+                firstDropAvailable, stakeTier, inExtraTime, topDiscardPickable, prizePool, split, showdownDeadline, closureReason,
+                hasSubmittedMeld, submittedMelds, dealElapsedMs, dealDurationMs, manualDropAllowed, lastDiscardAuto,
+                viewerWrongShow, null, false);
     }
 
     public PlayerGameView(
@@ -146,7 +187,7 @@ public record PlayerGameView(
                 standings, dealHistory, nextDealCountdown, tournamentWinnerId, dealerSeatIndex, canRejoin, rejoinScore, rejoinFee,
                 freshlyEliminatedNames, totalDeals, viewerChipBalance, hasTakenFirstTurn, drawnCardInstanceId, isDrawnFromDiscard,
                 firstDropAvailable, stakeTier, inExtraTime, topDiscardPickable, prizePool, split, showdownDeadline, closureReason,
-                hasSubmittedMeld, submittedMelds, null, null, inferManualDropAllowed(rulesetId, totalDeals, opponents), false, false);
+                hasSubmittedMeld, submittedMelds, null, null, inferManualDropAllowed(rulesetId, totalDeals, opponents), false, false, null, false);
     }
 
     private static boolean isRestrictedTwoPlayerDropRulesetId(String rulesetId, int totalDeals) {
@@ -692,7 +733,9 @@ public record PlayerGameView(
                 dealDurationMs,
                 manualDropAllowed,
                 state.isLastDiscardAuto(),
-                viewer.isWrongDeclaration()
+                viewer.isWrongDeclaration(),
+                table.waitSecondsRemaining(),
+                turn != null && turn.isAutoPlayPending()
         );
     }
 }

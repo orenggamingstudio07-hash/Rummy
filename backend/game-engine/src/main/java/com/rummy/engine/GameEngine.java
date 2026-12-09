@@ -24,7 +24,11 @@ import java.util.random.RandomGenerator;
  */
 public final class GameEngine {
 
-    public static final long DEFAULT_TURN_TIMEOUT_SECONDS = 45L;
+    public static final long DEFAULT_TURN_TIMEOUT_SECONDS = 30L;
+    /** Faster turn timeout once a player enters auto-play mode after 2 consecutive missed turns. */
+    public static final long AUTO_PLAY_TURN_TIMEOUT_SECONDS = 10L;
+    /** Delay between closed-deck auto-draw and auto-discard on timeout (milliseconds). */
+    public static final long AUTO_PLAY_DISCARD_DELAY_MILLIS = 2500L;
     /** Extra-time bank each player gets per deal (0 = disabled). */
     public static final int DEFAULT_EXTRA_TIME_SECONDS = 0;
 
@@ -235,18 +239,10 @@ public final class GameEngine {
         boolean fromDiscard;
 
         if (cmd.source() == DrawSource.CLOSED_DECK) {
-            if (state.getDeck().isEmpty()) {
-                // Recycle discard pile per rule R8
-                if (state.getDiscardPile().size() <= 1) {
-                    return EngineResult.failure(state, "Deck and discard pile are exhausted");
-                }
-                CardInstance topDiscard = state.takeTopDiscard();
-                List<CardInstance> recyclePile = new ArrayList<>(state.getDiscardPile());
-                state.clearDiscardPile();
-                state.getDeck().recycleDiscardPile(recyclePile);
-                state.addToDiscardPile(topDiscard);
+            drawnCard = drawClosedCardRecyclingIfNeeded(state);
+            if (drawnCard == null) {
+                return EngineResult.failure(state, "Deck and discard pile are exhausted");
             }
-            drawnCard = state.getDeck().draw();
             fromDiscard = false;
         } else {
             if (state.getDiscardPile().isEmpty()) {
@@ -260,7 +256,15 @@ public final class GameEngine {
         }
 
         player.addCard(drawnCard);
-        state.setTurnState(turn.withCardDrawn(drawnCard.getInstanceId(), fromDiscard));
+        Instant drawTurnDeadline = turn.getTurnDeadline();
+        if (player.getConsecutiveMissedTurns() >= 2) {
+            // Player returned live during a shortened auto-play turn: give full time to discard
+            Instant restoredDeadline = cmd.timestamp().plusSeconds(DEFAULT_TURN_TIMEOUT_SECONDS);
+            if (restoredDeadline.isAfter(drawTurnDeadline)) {
+                drawTurnDeadline = restoredDeadline;
+            }
+        }
+        state.setTurnState(turn.withCardDrawn(drawnCard.getInstanceId(), fromDiscard, drawTurnDeadline));
 
         long seq = state.nextSequence();
         String eventId = UUID.randomUUID().toString();
@@ -315,7 +319,7 @@ public final class GameEngine {
 
         PlayerState nextPlayer = nextOpt.get();
         TurnState nextTurn = TurnState.startTurn(turn.getTurnNumber() + 1, nextPlayer.getPlayerId(),
-                cmd.timestamp(), DEFAULT_TURN_TIMEOUT_SECONDS);
+                cmd.timestamp(), turnTimeoutSecondsFor(nextPlayer));
         state.setTurnState(nextTurn);
 
         long turnSeq = state.nextSequence();
@@ -402,7 +406,7 @@ public final class GameEngine {
 
             PlayerState nextPlayer = state.nextActivePlayer(cmd.playerId()).orElseThrow();
             TurnState nextTurn = TurnState.startTurn(turn.getTurnNumber() + 1, nextPlayer.getPlayerId(),
-                    cmd.timestamp(), DEFAULT_TURN_TIMEOUT_SECONDS);
+                    cmd.timestamp(), turnTimeoutSecondsFor(nextPlayer));
             state.setTurnState(nextTurn);
 
             long turnSeq = state.nextSequence();
@@ -547,7 +551,7 @@ public final class GameEngine {
         if (turn != null && turn.getCurrentPlayerId().equals(cmd.playerId())) {
             PlayerState nextPlayer = state.nextActivePlayer(cmd.playerId()).orElseThrow();
             TurnState nextTurn = TurnState.startTurn(turn.getTurnNumber() + 1, nextPlayer.getPlayerId(),
-                    cmd.timestamp(), DEFAULT_TURN_TIMEOUT_SECONDS);
+                    cmd.timestamp(), turnTimeoutSecondsFor(nextPlayer));
             state.setTurnState(nextTurn);
 
             long turnSeq = state.nextSequence();
@@ -576,30 +580,30 @@ public final class GameEngine {
             state.setTurnState(turn.withExtraTime(extendedDeadline));
             return EngineResult.success(state, List.of());
         }
-        player.incrementMissedTurns();
 
         List<GameEvent> events = new ArrayList<>();
 
-        if (player.getConsecutiveMissedTurns() >= 3) {
-            // Auto-drop rule: 3 consecutive missed turns
-            int penalty = rules.getAutoDropPenalty();
-            player.markDropped(penalty);
+        int expectedHandBeforeDiscard = rules.getCardsPerPlayer() + 1;
+        if (turn.getPhase() == TurnPhase.AWAITING_DRAW) {
+            player.incrementMissedTurns();
+            // Step 1 of auto-play: draw from closed deck and hold briefly (~2.5s) before discarding
+            // so the player sees & hears the auto-play card draw before turn advances.
+            CardInstance autoDrawn = drawClosedCardRecyclingIfNeeded(state);
+            state.setLastDiscardAuto(false);
+            if (autoDrawn != null) {
+                player.addCard(autoDrawn);
+                long drawSeq = state.nextSequence();
+                events.add(new CardDrawnEvent(UUID.randomUUID().toString(), state.getGameId(), drawSeq,
+                        cmd.timestamp(), cmd.playerId(), DrawSource.CLOSED_DECK, autoDrawn, player.getHandSize()));
 
-            long remaining = state.activePlayerCount();
-            long dropSeq = state.nextSequence();
-            events.add(new PlayerDroppedEvent(UUID.randomUUID().toString(), state.getGameId(), dropSeq,
-                    cmd.timestamp(), cmd.playerId(), false, penalty, remaining));
-
-            if (remaining <= 1) {
-                PlayerState winner = state.getPlayers().stream()
-                        .filter(p -> p.getStatus() == PlayerStatus.ACTIVE)
-                        .findFirst()
-                        .orElse(player);
-                return finishGameWithSingleRemainingPlayer(state, winner, cmd.timestamp(), events);
+                Instant discardDeadline = cmd.timestamp().plusMillis(AUTO_PLAY_DISCARD_DELAY_MILLIS);
+                state.setTurnState(turn.withAutoPlayDrawn(autoDrawn.getInstanceId(), discardDeadline));
+                return EngineResult.success(state, events);
             }
         } else {
-            // Auto-discard if player drew but timed out on discard
-            int expectedHandBeforeDiscard = rules.getCardsPerPlayer() + 1;
+            if (!turn.isAutoPlayPending()) {
+                player.incrementMissedTurns();
+            }
             if (turn.getPhase() == TurnPhase.AWAITING_DISCARD && player.getHandSize() == expectedHandBeforeDiscard) {
                 String drawnId = turn.getDrawnCardInstanceId();
                 Card cutCard = state.getCutJoker() != null ? state.getCutJoker().getCard() : null;
@@ -626,7 +630,7 @@ public final class GameEngine {
         if (nextOpt.isPresent()) {
             PlayerState nextPlayer = nextOpt.get();
             TurnState nextTurn = TurnState.startTurn(turn.getTurnNumber() + 1, nextPlayer.getPlayerId(),
-                    cmd.timestamp(), DEFAULT_TURN_TIMEOUT_SECONDS);
+                    cmd.timestamp(), turnTimeoutSecondsFor(nextPlayer));
             state.setTurnState(nextTurn);
 
             long turnSeq = state.nextSequence();
@@ -635,6 +639,27 @@ public final class GameEngine {
         }
 
         return EngineResult.success(state, events);
+    }
+
+    private static long turnTimeoutSecondsFor(PlayerState player) {
+        return player.getConsecutiveMissedTurns() >= 2
+                ? AUTO_PLAY_TURN_TIMEOUT_SECONDS
+                : DEFAULT_TURN_TIMEOUT_SECONDS;
+    }
+
+    private static CardInstance drawClosedCardRecyclingIfNeeded(GameState state) {
+        if (state.getDeck().isEmpty()) {
+            // Recycle discard pile per rule R8
+            if (state.getDiscardPile().size() <= 1) {
+                return null;
+            }
+            CardInstance topDiscard = state.takeTopDiscard();
+            List<CardInstance> recyclePile = new ArrayList<>(state.getDiscardPile());
+            state.clearDiscardPile();
+            state.getDeck().recycleDiscardPile(recyclePile);
+            state.addToDiscardPile(topDiscard);
+        }
+        return state.getDeck().draw();
     }
 
     private static String chooseTimeoutDiscardForOpenPickup(

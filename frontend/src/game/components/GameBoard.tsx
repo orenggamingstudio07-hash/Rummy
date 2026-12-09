@@ -341,14 +341,16 @@ export const GameBoard: React.FC = () => {
   const [waitSeconds, setWaitSeconds] = useState(15);
   const seenOpponents = useRef<Set<string> | null>(null);
 
+  const serverWaitSec = gameState?.waitSecondsRemaining;
   useEffect(() => {
     if (!waitingForPlayers) return;
-    setWaitSeconds(gameState?.tableId?.startsWith('TBL_PRV_') ? 5 : 15);
+    const fallback = gameState?.tableId?.startsWith('TBL_PRV_') ? 5 : 15;
+    setWaitSeconds(serverWaitSec != null ? Math.max(1, serverWaitSec) : fallback);
     const timer = window.setInterval(() => {
       setWaitSeconds((seconds) => (seconds > 1 ? seconds - 1 : 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [waitingForPlayers, gameState?.tableId]);
+  }, [waitingForPlayers, gameState?.tableId, serverWaitSec]);
 
   useEffect(() => {
     if (!gameState || gameState.gameStatus !== 'WAITING_FOR_PLAYERS') {

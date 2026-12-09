@@ -82,7 +82,7 @@ class DropAndDeclareRulesTest {
     }
 
     @Test
-    @DisplayName("2-player Deals disallows manual drop (allows auto-drop and forfeit); 6-player Deals allows drop")
+    @DisplayName("2-player Deals disallows manual drop (keeps player active via closed-deck auto-play on timeouts); 6-player Deals allows drop")
     void dealsManualDropMatchesJungleeRummy2pAnd6p() {
         // 2-player Deals Rummy: manual drop disallowed
         var deals2Rules = new com.rummy.engine.rules.DealsRummyRules(2);
@@ -102,16 +102,21 @@ class DropAndDeclareRulesTest {
         assertThat(manualDrop2p.isSuccess()).isFalse();
         assertThat(twoPlayerDeals.requirePlayer(active2p).getStatus()).isEqualTo(PlayerStatus.ACTIVE);
 
-        // 3 missed turns still triggers Auto-Drop (40 pts)
+        // Multiple missed turns stay ACTIVE and auto-draw + discard from closed deck (never auto-drop)
         twoPlayerDeals.requirePlayer(active2p).setExtraTimeSeconds(0);
-        engine.process(twoPlayerDeals, new TimeoutCommand("t1", "GD2", active2p, now), deals2Rules);
+        engine.process(twoPlayerDeals, new TimeoutCommand("t1a", "GD2", active2p, now), deals2Rules);
+        engine.process(twoPlayerDeals, new TimeoutCommand("t1b", "GD2", active2p, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), deals2Rules);
         twoPlayerDeals.setTurnState(TurnState.startTurn(2, active2p, now, 30));
-        engine.process(twoPlayerDeals, new TimeoutCommand("t2", "GD2", active2p, now), deals2Rules);
-        twoPlayerDeals.setTurnState(TurnState.startTurn(3, active2p, now, 30));
-        EngineResult autoDrop2p = engine.process(twoPlayerDeals, new TimeoutCommand("t3", "GD2", active2p, now), deals2Rules);
-        assertThat(autoDrop2p.isSuccess()).isTrue();
-        assertThat(twoPlayerDeals.requirePlayer(active2p).getStatus()).isEqualTo(PlayerStatus.DROPPED);
-        assertThat(twoPlayerDeals.requirePlayer(active2p).getScore()).isEqualTo(40);
+        engine.process(twoPlayerDeals, new TimeoutCommand("t2a", "GD2", active2p, now), deals2Rules);
+        engine.process(twoPlayerDeals, new TimeoutCommand("t2b", "GD2", active2p, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), deals2Rules);
+        twoPlayerDeals.setTurnState(TurnState.startTurn(3, active2p, now, 10));
+        engine.process(twoPlayerDeals, new TimeoutCommand("t3a", "GD2", active2p, now), deals2Rules);
+        EngineResult thirdTimeout2p = engine.process(twoPlayerDeals,
+                new TimeoutCommand("t3b", "GD2", active2p, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), deals2Rules);
+        assertThat(thirdTimeout2p.isSuccess()).isTrue();
+        assertThat(twoPlayerDeals.requirePlayer(active2p).getStatus()).isEqualTo(PlayerStatus.ACTIVE);
+        assertThat(twoPlayerDeals.requirePlayer(active2p).getScore()).isZero();
+        assertThat(twoPlayerDeals.isLastDiscardAuto()).isTrue();
 
         // 6-player Deals Rummy: manual drop allowed (First Drop 20, Middle Drop 40)
         var deals6Rules = new com.rummy.engine.rules.DealsRummyRules("DEALS_3", 3);
@@ -134,12 +139,12 @@ class DropAndDeclareRulesTest {
     }
 
     @Test
-    @DisplayName("2-player Pool 101/201 disallows manual drop (allows 3-timeout auto-drop); 6-player Pool allows drop")
+    @DisplayName("2-player Pool 101/201 disallows manual drop (keeps player active via auto-play on timeouts); 6-player Pool allows drop")
     void poolManualDropMatchesJungleeRummy2pAnd6p() {
         var pool101 = new com.rummy.engine.rules.Pool101Rules();
         var pool201 = new com.rummy.engine.rules.Pool201Rules();
 
-        // 2-player Pool 101: manual drop blocked, 3 timeouts auto-drops with 40 pts
+        // 2-player Pool 101: manual drop blocked, 3 timeouts keep player ACTIVE (closed-deck auto-play)
         GameState twoPool101 = new GameState("GP2_101", "TP2_101", "POOL_101", "1.0.0", List.of(), Deck.createStandard13CardDeck());
         for (int i = 1; i <= 2; i++) {
             engine.process(twoPool101, new JoinCommand("j1-" + i, "GP2_101", "P" + i, "Player" + i, i - 1, false, now), pool101);
@@ -154,15 +159,20 @@ class DropAndDeclareRulesTest {
         assertThat(twoPool101.requirePlayer(active101).getStatus()).isEqualTo(PlayerStatus.ACTIVE);
 
         twoPool101.requirePlayer(active101).setExtraTimeSeconds(0);
-        engine.process(twoPool101, new TimeoutCommand("t101-1", "GP2_101", active101, now), pool101);
+        engine.process(twoPool101, new TimeoutCommand("t101-1a", "GP2_101", active101, now), pool101);
+        engine.process(twoPool101, new TimeoutCommand("t101-1b", "GP2_101", active101, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), pool101);
         twoPool101.setTurnState(TurnState.startTurn(2, active101, now, 30));
-        engine.process(twoPool101, new TimeoutCommand("t101-2", "GP2_101", active101, now), pool101);
-        twoPool101.setTurnState(TurnState.startTurn(3, active101, now, 30));
-        EngineResult auto101 = engine.process(twoPool101, new TimeoutCommand("t101-3", "GP2_101", active101, now), pool101);
-        assertThat(auto101.isSuccess()).isTrue();
-        assertThat(twoPool101.requirePlayer(active101).getScore()).isEqualTo(40);
+        engine.process(twoPool101, new TimeoutCommand("t101-2a", "GP2_101", active101, now), pool101);
+        engine.process(twoPool101, new TimeoutCommand("t101-2b", "GP2_101", active101, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), pool101);
+        twoPool101.setTurnState(TurnState.startTurn(3, active101, now, 10));
+        engine.process(twoPool101, new TimeoutCommand("t101-3a", "GP2_101", active101, now), pool101);
+        EngineResult third101 = engine.process(twoPool101,
+                new TimeoutCommand("t101-3b", "GP2_101", active101, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), pool101);
+        assertThat(third101.isSuccess()).isTrue();
+        assertThat(twoPool101.requirePlayer(active101).getStatus()).isEqualTo(PlayerStatus.ACTIVE);
+        assertThat(twoPool101.requirePlayer(active101).getScore()).isZero();
 
-        // 2-player Pool 201: manual drop blocked, 3 timeouts auto-drops with 50 pts
+        // 2-player Pool 201: manual drop blocked, 3 timeouts keep player ACTIVE (closed-deck auto-play)
         GameState twoPool201 = new GameState("GP2_201", "TP2_201", "POOL_201", "1.0.0", List.of(), Deck.createStandard13CardDeck());
         for (int i = 1; i <= 2; i++) {
             engine.process(twoPool201, new JoinCommand("j2-" + i, "GP2_201", "P" + i, "Player" + i, i - 1, false, now), pool201);
@@ -175,13 +185,18 @@ class DropAndDeclareRulesTest {
         assertThat(engine.process(twoPool201, new DropCommand("d2", "GP2_201", active201, now), pool201).isSuccess()).isFalse();
 
         twoPool201.requirePlayer(active201).setExtraTimeSeconds(0);
-        engine.process(twoPool201, new TimeoutCommand("t201-1", "GP2_201", active201, now), pool201);
+        engine.process(twoPool201, new TimeoutCommand("t201-1a", "GP2_201", active201, now), pool201);
+        engine.process(twoPool201, new TimeoutCommand("t201-1b", "GP2_201", active201, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), pool201);
         twoPool201.setTurnState(TurnState.startTurn(2, active201, now, 30));
-        engine.process(twoPool201, new TimeoutCommand("t201-2", "GP2_201", active201, now), pool201);
-        twoPool201.setTurnState(TurnState.startTurn(3, active201, now, 30));
-        EngineResult auto201 = engine.process(twoPool201, new TimeoutCommand("t201-3", "GP2_201", active201, now), pool201);
-        assertThat(auto201.isSuccess()).isTrue();
-        assertThat(twoPool201.requirePlayer(active201).getScore()).isEqualTo(50);
+        engine.process(twoPool201, new TimeoutCommand("t201-2a", "GP2_201", active201, now), pool201);
+        engine.process(twoPool201, new TimeoutCommand("t201-2b", "GP2_201", active201, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), pool201);
+        twoPool201.setTurnState(TurnState.startTurn(3, active201, now, 10));
+        engine.process(twoPool201, new TimeoutCommand("t201-3a", "GP2_201", active201, now), pool201);
+        EngineResult third201 = engine.process(twoPool201,
+                new TimeoutCommand("t201-3b", "GP2_201", active201, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), pool201);
+        assertThat(third201.isSuccess()).isTrue();
+        assertThat(twoPool201.requirePlayer(active201).getStatus()).isEqualTo(PlayerStatus.ACTIVE);
+        assertThat(twoPool201.requirePlayer(active201).getScore()).isZero();
 
         // 6-player Pool 101: manual drop allowed (First Drop 20 pts)
         GameState sixPool101 = new GameState("GP6_101", "TP6_101", "POOL_101", "1.0.0", List.of(),

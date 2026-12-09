@@ -109,6 +109,8 @@ class TurnOrderAndTimeRulesTest {
         assertThat(state.requirePlayer("P1").getConsecutiveMissedTurns()).isZero();
 
         engine.process(state, new TimeoutCommand("t2", "G1", "P1", timeout.plusSeconds(30)), rules);
+        engine.process(state, new TimeoutCommand("t3", "G1", "P1",
+                timeout.plusSeconds(30).plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), rules);
 
         assertThat(state.getTurnState().getCurrentPlayerId()).isEqualTo("P2");
         assertThat(state.getTurnState().isExtraTime()).isFalse();
@@ -117,8 +119,8 @@ class TurnOrderAndTimeRulesTest {
     }
 
     @Test
-    @DisplayName("Default engine uses 45s turns with no extra-time bank")
-    void defaultTurnIs45SecondsWithNoExtraTime() {
+    @DisplayName("Default engine uses 30s turns with no extra-time bank")
+    void defaultTurnIs30SecondsWithNoExtraTime() {
         GameEngine defaultEngine = new GameEngine();
         GameState state = start(defaultEngine, 2);
         String firstPlayerId = state.getTurnState().getCurrentPlayerId();
@@ -130,7 +132,7 @@ class TurnOrderAndTimeRulesTest {
         assertThat(state.getTurnState().getTurnDeadline())
                 .isAfterOrEqualTo(now.plusSeconds(GameEngine.DEFAULT_TURN_TIMEOUT_SECONDS));
 
-        Instant firstTimeoutAt = now.plusSeconds(55);
+        Instant firstTimeoutAt = now.plusSeconds(40);
         defaultEngine.process(state, new TimeoutCommand("t1", "G1", firstPlayerId, firstTimeoutAt), rules);
         String secondPlayerId = state.getTurnState().getCurrentPlayerId();
         assertThat(secondPlayerId).isNotEqualTo(firstPlayerId);

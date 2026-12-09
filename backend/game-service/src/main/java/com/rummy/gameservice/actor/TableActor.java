@@ -513,12 +513,13 @@ public final class TableActor {
 
     /** Close the lobby window and deal to whoever is seated. */
     public synchronized void closeSeatingAndDeal() {
-        this.dealNotBefore = null;
         this.seatingClosed = true;
         if (state.getStatus() != GameStatus.WAITING_FOR_PLAYERS) {
+            this.dealNotBefore = null;
             return;
         }
         if (state.getPlayers().size() < 2) {
+            this.dealNotBefore = null;
             log.info("[TableActor:{}] Lobby closed with {} player(s); deal not started", tableId, state.getPlayers().size());
             return;
         }
@@ -533,6 +534,7 @@ public final class TableActor {
                 ), "LOBBY_READY");
             }
         }
+        this.dealNotBefore = null;
         String starterId = state.getPlayers().get(0).getPlayerId();
         processCommand(new StartGameCommand(
                 UUID.randomUUID().toString(),
@@ -1071,7 +1073,7 @@ public final class TableActor {
 
         TurnState turn = state.getTurnState();
         if (state.getStatus() == GameStatus.IN_PROGRESS && turn != null) {
-            long delaySeconds = Math.max(1, turn.getTurnDeadline().getEpochSecond() - Instant.now().getEpochSecond());
+            long delayMillis = Math.max(100L, java.time.Duration.between(Instant.now(), turn.getTurnDeadline()).toMillis());
             turnTimeoutFuture = scheduler.schedule(() -> {
                 synchronized (this) {
                     if (state.getStatus() == GameStatus.IN_PROGRESS) {
@@ -1084,7 +1086,7 @@ public final class TableActor {
                         }
                     }
                 }
-            }, delaySeconds, TimeUnit.SECONDS);
+            }, delayMillis, TimeUnit.MILLISECONDS);
         }
     }
 
@@ -2291,12 +2293,19 @@ public final class TableActor {
     }
 
     private PlayerGameView.TableExtras tableExtrasFor(String viewerId) {
+        Integer waitSecondsRemaining = null;
+        if (state.getStatus() == GameStatus.WAITING_FOR_PLAYERS && dealNotBefore != null) {
+            long ms = java.time.Duration.between(Instant.now(), dealNotBefore).toMillis();
+            waitSecondsRemaining = ms > 0 ? (int) Math.max(1L, (ms + 999L) / 1000L) : 1;
+        }
         if (!rules.isEliminationGame() && !rules.isDealsGame()) {
-            return PlayerGameView.TableExtras.NONE;
+            return waitSecondsRemaining != null
+                    ? new PlayerGameView.TableExtras(0, false, null, null, waitSecondsRemaining)
+                    : PlayerGameView.TableExtras.NONE;
         }
         java.math.BigDecimal prize = stakeTier > 0 ? poolNetPrize() : null;
         if (!rules.isEliminationGame()) {
-            return new PlayerGameView.TableExtras(0, false, prize, null);
+            return new PlayerGameView.TableExtras(0, false, prize, null, waitSecondsRemaining);
         }
         boolean rejoinOpen = betweenDeals() && splitOffer == null && !voluntaryAbandoners.contains(viewerId);
 
@@ -2314,7 +2323,7 @@ public final class TableActor {
                 split = new PlayerGameView.SplitView(true, null, preview, List.of(), false, null);
             }
         }
-        return new PlayerGameView.TableExtras(rules.getRejoinMaxActiveThreshold(), rejoinOpen, prize, split);
+        return new PlayerGameView.TableExtras(rules.getRejoinMaxActiveThreshold(), rejoinOpen, prize, split, waitSecondsRemaining);
     }
 
     public int getEffectiveTotalDeals() {
@@ -2401,7 +2410,8 @@ public final class TableActor {
         if (state.getStatus() == GameStatus.IN_PROGRESS && turn != null) {
             java.time.Duration turnLength = java.time.Duration.between(turn.getTurnStartedAt(), turn.getTurnDeadline());
             state.setTurnState(new TurnState(turn.getTurnNumber(), turn.getCurrentPlayerId(), turn.getPhase(),
-                    now, now.plus(turnLength), turn.getDrawnCardInstanceId(), turn.isDrawnFromDiscard()));
+                    now, now.plus(turnLength), turn.getDrawnCardInstanceId(), turn.isDrawnFromDiscard(),
+                    turn.isExtraTime(), turn.isAutoPlayPending()));
             resetTurnTimer();
             triggerBotTurnIfApplicable();
         } else if (state.getStatus() == GameStatus.COMPLETED && nextDealScheduledAt != null) {

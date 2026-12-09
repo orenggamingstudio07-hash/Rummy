@@ -132,8 +132,8 @@ class GameEngineTest {
     }
 
     @Test
-    @DisplayName("3 consecutive missed turns triggers automatic middle-drop (40 pts)")
-    void testAutoDropOnThreeConsecutiveTimeouts() {
+    @DisplayName("Multiple consecutive missed turns never auto-drop: auto-draws from closed deck, discards it, keeps hand intact, and resumes cleanly")
+    void autoPlayOnMissedTurnsNeverDropsAndDrawsFromClosedDeck() {
         Deck deck = Deck.createStandard13CardDeck();
         GameState state = new GameState("G1", "T1", "POINTS_13", "1.0.0", List.of(), deck);
         Instant now = Instant.now();
@@ -144,31 +144,77 @@ class GameEngineTest {
         engine.process(state, new ReadyCommand("c4", "G1", "P2", now), rules);
         engine.process(state, new StartGameCommand("c5", "G1", "P1", now), rules);
 
-        // Timeout 1 for P1
-        engine.process(state, new TimeoutCommand("t1", "G1", "P1", now), rules);
-        assertThat(state.requirePlayer("P1").getConsecutiveMissedTurns()).isEqualTo(1);
-        assertThat(state.requirePlayer("P1").getStatus()).isEqualTo(PlayerStatus.ACTIVE);
+        List<String> originalP1HandIds = state.requirePlayer("P1").getHandSnapshot().stream()
+                .map(CardInstance::getInstanceId)
+                .toList();
 
-        // P2 plays normal turn
-        engine.process(state, new DrawCommand("d1", "G1", "P2", DrawSource.CLOSED_DECK, now), rules);
-        CardInstance p2Card = state.requirePlayer("P2").getHandSnapshot().get(0);
-        engine.process(state, new DiscardCommand("d2", "G1", "P2", p2Card.getInstanceId(), now), rules);
+        for (int miss = 1; miss <= 4; miss++) {
+            int closedBefore = state.getDeck().remaining();
+            Instant tStart = now.plusSeconds(30L * miss);
 
-        // Timeout 2 for P1
-        engine.process(state, new TimeoutCommand("t2", "G1", "P1", now), rules);
-        assertThat(state.requirePlayer("P1").getConsecutiveMissedTurns()).isEqualTo(2);
+            // Step 1: timeout on AWAITING_DRAW draws from closed deck into hand and enters 2.5s auto-play staging
+            EngineResult drawStepRes = engine.process(state, new TimeoutCommand("t" + miss + "a", "G1", "P1", tStart), rules);
+            assertThat(drawStepRes.isSuccess()).isTrue();
+            assertThat(state.requirePlayer("P1").getConsecutiveMissedTurns()).isEqualTo(miss);
+            assertThat(state.requirePlayer("P1").getStatus()).isEqualTo(PlayerStatus.ACTIVE);
+            assertThat(state.getTurnState().getCurrentPlayerId()).isEqualTo("P1");
+            assertThat(state.getTurnState().getPhase()).isEqualTo(TurnPhase.AWAITING_DISCARD);
+            assertThat(state.getTurnState().isAutoPlayPending()).isTrue();
+            assertThat(state.getTurnState().getTurnDeadline())
+                    .isEqualTo(tStart.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS));
+            assertThat(PlayerGameView.from(state, "P1").inAutoPlay()).isTrue();
 
-        // P2 plays normal turn
-        engine.process(state, new DrawCommand("d3", "G1", "P2", DrawSource.CLOSED_DECK, now), rules);
-        CardInstance p2Card2 = state.requirePlayer("P2").getHandSnapshot().get(0);
-        engine.process(state, new DiscardCommand("d4", "G1", "P2", p2Card2.getInstanceId(), now), rules);
+            CardDrawnEvent drawnEvt = drawStepRes.events().stream()
+                    .filter(CardDrawnEvent.class::isInstance)
+                    .map(CardDrawnEvent.class::cast)
+                    .findFirst().orElseThrow();
+            assertThat(drawnEvt.source()).isEqualTo(DrawSource.CLOSED_DECK);
+            assertThat(state.getDeck().remaining()).isEqualTo(closedBefore - 1);
 
-        // Timeout 3 for P1 -> Auto Drop!
-        engine.process(state, new TimeoutCommand("t3", "G1", "P1", now), rules);
-        assertThat(state.requirePlayer("P1").getStatus()).isEqualTo(PlayerStatus.DROPPED);
-        assertThat(state.requirePlayer("P1").getScore()).isEqualTo(40);
-        assertThat(state.getStatus()).isEqualTo(GameStatus.COMPLETED);
-        assertThat(state.getWinnerPlayerId()).isEqualTo("P2");
+            // Step 2 (~2.5s later): auto-discards the drawn card, leaves original hand intact, and passes turn to P2
+            Instant tDiscard = tStart.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS);
+            EngineResult discardStepRes = engine.process(state, new TimeoutCommand("t" + miss + "b", "G1", "P1", tDiscard), rules);
+            assertThat(discardStepRes.isSuccess()).isTrue();
+            assertThat(state.requirePlayer("P1").getConsecutiveMissedTurns()).isEqualTo(miss);
+            assertThat(state.requirePlayer("P1").getStatus()).isEqualTo(PlayerStatus.ACTIVE);
+            assertThat(state.getStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+            assertThat(state.getTurnState().getCurrentPlayerId()).isEqualTo("P2");
+
+            CardDiscardedEvent discEvt = discardStepRes.events().stream()
+                    .filter(CardDiscardedEvent.class::isInstance)
+                    .map(CardDiscardedEvent.class::cast)
+                    .findFirst().orElseThrow();
+            assertThat(discEvt.discardedCard()).isEqualTo(drawnEvt.drawnCard());
+
+            // Auto-played from closed deck: exact same card auto-discarded, original hand untouched
+            assertThat(state.topDiscard()).isEqualTo(drawnEvt.drawnCard());
+            assertThat(state.isLastDiscardAuto()).isTrue();
+            assertThat(state.requirePlayer("P1").getHandSnapshot())
+                    .extracting(CardInstance::getInstanceId)
+                    .containsExactlyElementsOf(originalP1HandIds);
+
+            // P2 plays normal turn
+            engine.process(state, new DrawCommand("d" + miss, "G1", "P2", DrawSource.CLOSED_DECK, tDiscard.plusSeconds(2)), rules);
+            CardInstance p2Card = state.requirePlayer("P2").getHandSnapshot().get(0);
+            Instant p2DiscardAt = tDiscard.plusSeconds(5);
+            engine.process(state, new DiscardCommand("x" + miss, "G1", "P2", p2Card.getInstanceId(), p2DiscardAt), rules);
+
+            if (miss >= 2) {
+                assertThat(state.getTurnState().getTurnDeadline())
+                        .isEqualTo(p2DiscardAt.plusSeconds(GameEngine.AUTO_PLAY_TURN_TIMEOUT_SECONDS));
+            }
+        }
+
+        // Player comes back live during auto-play turn: drawing restores full 30s window and discarding resets missed count
+        Instant returnedAt = now.plusSeconds(300);
+        EngineResult returnDraw = engine.process(state, new DrawCommand("ret-draw", "G1", "P1", DrawSource.CLOSED_DECK, returnedAt), rules);
+        assertThat(returnDraw.isSuccess()).isTrue();
+        assertThat(state.getTurnState().getTurnDeadline())
+                .isEqualTo(returnedAt.plusSeconds(GameEngine.DEFAULT_TURN_TIMEOUT_SECONDS));
+        CardInstance p1Discard = state.requirePlayer("P1").getHandSnapshot().get(0);
+        EngineResult returnDiscard = engine.process(state, new DiscardCommand("ret-disc", "G1", "P1", p1Discard.getInstanceId(), returnedAt.plusSeconds(3)), rules);
+        assertThat(returnDiscard.isSuccess()).isTrue();
+        assertThat(state.requirePlayer("P1").getConsecutiveMissedTurns()).isZero();
     }
 
     @Test
@@ -388,8 +434,9 @@ class GameEngineTest {
         Instant now = Instant.now();
         String activePlayerId = state.getTurnState().getCurrentPlayerId();
 
-        // Player times out without drawing
-        engine.process(state, new TimeoutCommand("c20", state.getGameId(), activePlayerId, now), rules);
+        // Player times out without drawing (2-step staged auto-play: draw closed deck -> 2.5s -> discard & advance)
+        engine.process(state, new TimeoutCommand("c20a", state.getGameId(), activePlayerId, now), rules);
+        engine.process(state, new TimeoutCommand("c20b", state.getGameId(), activePlayerId, now.plusMillis(GameEngine.AUTO_PLAY_DISCARD_DELAY_MILLIS)), rules);
         String secondPlayerId = state.getTurnState().getCurrentPlayerId();
 
         // Second player draws and discards

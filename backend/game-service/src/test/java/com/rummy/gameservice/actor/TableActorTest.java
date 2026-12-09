@@ -173,11 +173,11 @@ class TableActorTest {
         poolActor.processCommand(new ReadyCommand("c4", "G_POOL_END", "P2", now), "req-4");
         poolActor.processCommand(new StartGameCommand("c5", "G_POOL_END", "P1", now), "req-5");
 
-        // 2-player Pool disallows manual drop; 3 missed turns triggers 40-pt auto-drop -> P2 eliminated (105+40=145 >= 101) -> P1 wins
+        // 2-player Pool disallows manual drop; losing deal with 40 pts -> P2 eliminated (105+40=145 >= 101) -> P1 wins
         PlayerState p2 = poolActor.getState().getPlayer("P2").orElseThrow();
         p2.setCumulativeScore(105);
         assertThat(TurnTestSupport.dropOnTurn(poolActor, "c6-manual", "P2").isSuccess()).isFalse();
-        TurnTestSupport.autoDropByTimeouts(poolActor, "P2");
+        TurnTestSupport.loseDealWithFortyPoints(poolActor, "P2");
 
         // Since P2 has 105 + 40 = 145 >= 101, P2 is eliminated. Sole survivor P1 is crowned winner!
         assertThat(poolActor.getTournamentWinnerId()).isEqualTo("P1");
@@ -258,9 +258,9 @@ class TableActorTest {
         assertThat(dealsActor.getState().getStatus()).isEqualTo(GameStatus.IN_PROGRESS);
         assertThat(dealsActor.getState().getDealNumber()).isEqualTo(3);
 
-        // 2-player Tie-Breaker disallows manual drop; auto-drop (3 timeouts = 40 pts) settles Deal 3
+        // 2-player Tie-Breaker disallows manual drop; settling Deal 3 with 40 pts
         assertThat(TurnTestSupport.dropOnTurn(dealsActor, "d3-manual-blocked", "P2").isSuccess()).isFalse();
-        TurnTestSupport.autoDropByTimeouts(dealsActor, "P2");
+        TurnTestSupport.loseDealWithFortyPoints(dealsActor, "P2");
         assertThat(dealsActor.getState().getStatus()).isEqualTo(GameStatus.COMPLETED);
         assertThat(p1.getChipBalance()).isEqualTo(220);
         assertThat(p2.getChipBalance()).isEqualTo(140);
@@ -292,8 +292,8 @@ class TableActorTest {
 
         // Artificial test setup: P2 has only 10 chips left, P1 has 160 chips
         p2.setChipBalance(10);
-        // 3 timeouts -> auto-drop (40 pts). Because P2 only has 10 chips, chips lost must clamp at 10!
-        TurnTestSupport.autoDropByTimeouts(actor, "P2");
+        // P2 loses 40 pts -> because P2 only has 10 chips, chips lost must clamp at 10!
+        TurnTestSupport.loseDealWithFortyPoints(actor, "P2");
 
         assertThat(p2.getChipBalance()).isEqualTo(0); // Clamped, not -30
         assertThat(p1.getChipBalance()).isEqualTo(170); // Gained 10 chips (conserved)
@@ -396,5 +396,69 @@ class TableActorTest {
         assertThat(actor.getState().getPlayer("H2").orElseThrow().getStatus()).isEqualTo(PlayerStatus.ACTIVE);
 
         actor.destroy();
+    }
+
+    @Test
+    @DisplayName("WAITING_FOR_PLAYERS includes remaining lobby countdown in PlayerGameView until deal starts")
+    void waitingLobbyIncludesRemainingWaitSeconds() throws Exception {
+        WebSocketSession sessionH1 = mock(WebSocketSession.class);
+        when(sessionH1.isOpen()).thenReturn(true);
+
+        Instant now = Instant.now();
+        tableActor.setExpectedPlayers(2);
+        tableActor.armDealHold(now.plusSeconds(15));
+        tableActor.processCommand(new JoinCommand("j1", "G_TEST", "ALICE", "Alice", 0, false, now), "req-wait-1");
+        tableActor.registerSession("ALICE", sessionH1);
+        tableActor.seatOneWaitingBot(0);
+
+        ArgumentCaptor<TextMessage> frames = ArgumentCaptor.forClass(TextMessage.class);
+        verify(sessionH1, timeout(2000).atLeast(2)).sendMessage(frames.capture());
+
+        String firstWaitingView = frames.getAllValues().stream()
+                .map(TextMessage::getPayload)
+                .filter(p -> p.contains("\"GAME_VIEW\"") && p.contains("\"WAITING_FOR_PLAYERS\""))
+                .reduce((a, b) -> b)
+                .orElseThrow();
+        var waitNode = objectMapper.readTree(firstWaitingView).get("payload").get("waitSecondsRemaining");
+        assertThat(waitNode).isNotNull();
+        assertThat(waitNode.isNull()).isFalse();
+        assertThat(waitNode.asInt()).isBetween(13, 15);
+
+        int beforeDealCount = frames.getAllValues().size();
+        tableActor.closeSeatingAndDeal();
+        assertThat(tableActor.getState().getStatus()).isEqualTo(GameStatus.IN_PROGRESS);
+
+        List<TextMessage> afterDealFrames = List.of();
+        String liveView = null;
+        long deadline = System.currentTimeMillis() + 3000;
+        while (System.currentTimeMillis() < deadline) {
+            ArgumentCaptor<TextMessage> postFrames = ArgumentCaptor.forClass(TextMessage.class);
+            verify(sessionH1, atLeast(0)).sendMessage(postFrames.capture());
+            List<TextMessage> captured = postFrames.getAllValues();
+            if (captured.size() > beforeDealCount) {
+                afterDealFrames = captured.subList(beforeDealCount, captured.size());
+                liveView = afterDealFrames.stream()
+                        .map(TextMessage::getPayload)
+                        .filter(p -> p.contains("\"GAME_VIEW\"") && p.contains("\"IN_PROGRESS\""))
+                        .reduce((a, b) -> b)
+                        .orElse(null);
+                if (liveView != null) {
+                    break;
+                }
+            }
+            Thread.sleep(20);
+        }
+        assertThat(liveView).isNotNull();
+
+        for (TextMessage msg : afterDealFrames) {
+            String p = msg.getPayload();
+            if (p.contains("\"GAME_VIEW\"") && p.contains("\"WAITING_FOR_PLAYERS\"")) {
+                var readyWait = objectMapper.readTree(p).get("payload").get("waitSecondsRemaining");
+                assertThat(readyWait.isNull()).isFalse();
+                assertThat(readyWait.asInt()).isBetween(1, 15);
+            }
+        }
+
+        assertThat(objectMapper.readTree(liveView).get("payload").get("waitSecondsRemaining").isNull()).isTrue();
     }
 }

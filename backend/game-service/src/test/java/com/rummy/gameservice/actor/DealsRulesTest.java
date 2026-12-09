@@ -106,7 +106,7 @@ class DealsRulesTest {
         assertThat(player("P1").getStatus()).isEqualTo(PlayerStatus.ACTIVE);
         assertThat(player("P2").getStatus()).isEqualTo(PlayerStatus.ACTIVE);
 
-        TurnTestSupport.autoDropByTimeouts(actor, "P2");
+        TurnTestSupport.loseDealWithFortyPoints(actor, "P2");
         assertThat(actor.getTournamentWinnerId()).isEqualTo("P1");
     }
 
@@ -118,13 +118,13 @@ class DealsRulesTest {
         assertThat(TurnTestSupport.dropOnTurn(actor, "manual-blocked", "P2").isSuccess()).isFalse();
         player("P1").setChipBalance(140);
         player("P2").setChipBalance(220);
-        TurnTestSupport.autoDropByTimeouts(actor, "P2");
+        TurnTestSupport.loseDealWithFortyPoints(actor, "P2");
         for (int deal = 2; deal <= 2 + TableActor.MAX_TIE_BREAKER_DEALS; deal++) {
             actor.startNextDeal();
             assertThat(actor.getState().getDealNumber()).isEqualTo(deal);
             player("P1").setChipBalance(140);
             player("P2").setChipBalance(220);
-            TurnTestSupport.autoDropByTimeouts(actor, "P2");
+            TurnTestSupport.loseDealWithFortyPoints(actor, "P2");
             assertThat(player("P1").getChipBalance()).isEqualTo(player("P2").getChipBalance());
         }
 
