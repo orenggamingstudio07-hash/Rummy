@@ -21,7 +21,10 @@ const { storeState } = vi.hoisted(() => ({
 }));
 
 vi.mock('../store/useGameStore', () => {
-  const useGameStore = (() => storeState) as unknown as (() => typeof storeState) & {
+  const useGameStore = ((selector?: (s: typeof storeState) => unknown) =>
+    selector ? selector(storeState) : storeState) as unknown as ((
+    selector?: (s: typeof storeState) => unknown,
+  ) => unknown) & {
     getState: () => typeof storeState;
   };
   useGameStore.getState = () => storeState;

@@ -117,6 +117,7 @@ export const TournamentLobby: React.FC<{
   const [insufficientBalance, setInsufficientBalance] = useState<InsufficientBalanceInfo | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const enteredTableRef = useRef<string | null>(null);
+  const fetchingTournamentsRef = useRef(false);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 1000);
@@ -142,6 +143,8 @@ export const TournamentLobby: React.FC<{
   }, [playerId, switchTableSession]);
 
   const fetchTournaments = useCallback(async (silent = false) => {
+    if (silent && fetchingTournamentsRef.current) return;
+    fetchingTournamentsRef.current = true;
     if (!silent) setLoading(true);
     try {
       const qs = playerId ? `?playerId=${encodeURIComponent(playerId)}` : '';
@@ -188,6 +191,7 @@ export const TournamentLobby: React.FC<{
     } catch {
       if (!silent) setTournaments([]);
     } finally {
+      fetchingTournamentsRef.current = false;
       if (!silent) setLoading(false);
     }
   }, [playerId, enterAssignedTable, activeWaitingId, onSelectWaitingId, notify]);

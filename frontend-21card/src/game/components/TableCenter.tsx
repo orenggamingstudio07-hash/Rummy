@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
 import { CardView } from './CardView';
@@ -43,7 +44,7 @@ const DeckSlotText: React.FC<{ text: string }> = ({ text }) => {
   );
 };
 
-export const TableCenter: React.FC = () => {
+export const TableCenter: React.FC = React.memo(() => {
   const {
     gameState,
     groups,
@@ -51,7 +52,16 @@ export const TableCenter: React.FC = () => {
     clearSelection,
     dealInProgress,
     pendingDiscardOverlay,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      gameState: s.gameState,
+      groups: s.groups,
+      selectedCardIds: s.selectedCardIds,
+      clearSelection: s.clearSelection,
+      dealInProgress: s.dealInProgress,
+      pendingDiscardOverlay: s.pendingDiscardOverlay,
+    })),
+  );
   const [showDiscardHistory, setShowDiscardHistory] = useState(false);
   const [finishDragHover, setFinishDragHover] = useState<FinishDragHoverState>(getFinishDragHover);
   const [html5HoverCardId, setHtml5HoverCardId] = useState<string | null>(null);
@@ -496,4 +506,4 @@ export const TableCenter: React.FC = () => {
         )}
     </>
   );
-};
+});

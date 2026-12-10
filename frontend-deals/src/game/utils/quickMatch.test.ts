@@ -84,7 +84,7 @@ describe('startQuickMatchFromTable', () => {
 
     expect(res.ok).toBe(false);
     if (!res.ok) {
-      expect(res.reason).toBe('insufficient-balance');
+      expect('reason' in res ? res.reason : undefined).toBe('insufficient-balance');
     }
     expect(leaveSpy).not.toHaveBeenCalled();
     expect(useGameStore.getState().insufficientBalanceInfo).toMatchObject({

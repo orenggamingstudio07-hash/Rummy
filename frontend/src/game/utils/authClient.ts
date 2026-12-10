@@ -305,6 +305,25 @@ export function takeLaunchParamsFromUrl(): OperationsLaunchParams | null {
   }
 }
 
+export const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
+
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  if (init.signal) {
+    return fetch(input, init);
+  }
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 /** Forward Operations token / launch code to game backend (never call Operations /api/v1/wallet/* from browser). */
 export async function redeemLaunchSession(params: OperationsLaunchParams): Promise<LaunchExchangeResult> {
   try {
@@ -321,11 +340,11 @@ export async function redeemLaunchSession(params: OperationsLaunchParams): Promi
     if (params.closeUrl) body.close_url = params.closeUrl;
     if (params.code) body.code = params.code;
 
-    const res = await fetch(`${getApiBaseUrl()}/api/operator/session`, {
+    const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/operator/session`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-    });
+    }, 8_000);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       const closeUrl = sanitizeHttpUrl(typeof err.closeUrl === 'string' ? err.closeUrl : params.closeUrl);
@@ -373,11 +392,11 @@ export function ensureAuthToken(displayName?: string): Promise<string | null> {
       return existing;
     }
     try {
-      const res = await fetch(`${getApiBaseUrl()}/api/auth/refresh`, {
+      const res = await fetchWithTimeout(`${getApiBaseUrl()}/api/auth/refresh`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${existing}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(displayName ? { name: displayName } : {}),
-      });
+      }, 8_000);
       if (res.ok) return storeToken(await res.json(), true);
       if (res.status === 401 || res.status === 403) {
         clearAuthToken();
@@ -393,12 +412,12 @@ export function ensureAuthToken(displayName?: string): Promise<string | null> {
   return inflight;
 }
 
-/** fetch() that attaches the player's bearer token and broadcasts Operations SESSION_INVALID responses. */
+/** fetch() that attaches the player's bearer token, enforces a default timeout, and broadcasts Operations SESSION_INVALID responses. */
 export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
   const token = await ensureAuthToken();
   const headers = new Headers(init.headers);
   if (token) headers.set('Authorization', `Bearer ${token}`);
-  const res = await fetch(input, { ...init, headers });
+  const res = await fetchWithTimeout(input, { ...init, headers });
   if (res.status === 401) {
     clearAuthToken();
     if (typeof window !== 'undefined') {

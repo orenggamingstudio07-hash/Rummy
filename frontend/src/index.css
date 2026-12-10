@@ -2078,8 +2078,6 @@ h4,
   gap: 4px;
   padding: 1.5px 7px;
   border-radius: 999px;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
   font-family: var(--font-display, inherit);
   font-size: 10px;
   font-weight: 900;

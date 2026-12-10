@@ -232,27 +232,38 @@ class SoundEngine {
     if (!ctx) return;
     this.voicePreloadStarted = true;
 
-    const slugs: string[] = [...VOICE_EXTRA_SLUGS];
+    const extraSlugs: string[] = [...VOICE_EXTRA_SLUGS];
+    const cardSlugs: string[] = [];
     const ranks = ['ace', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'jack', 'queen', 'king'];
     const suits = ['spades', 'hearts', 'diamonds', 'clubs'];
     for (const r of ranks) {
       for (const s of suits) {
-        slugs.push(`${r}_of_${s}`);
+        cardSlugs.push(`${r}_of_${s}`);
       }
     }
 
-    let cursor = 0;
-    const pump = () => {
-      if (cursor >= slugs.length) return;
-      const batch = slugs.slice(cursor, cursor + 4);
-      cursor += 4;
+    const pumpBatch = (list: string[], cursor: number, batchSize: number, delayMs: number, onDone?: () => void) => {
+      if (cursor >= list.length) {
+        onDone?.();
+        return;
+      }
+      const batch = list.slice(cursor, cursor + batchSize);
+      const nextCursor = cursor + batchSize;
       void Promise.all(batch.map((slug) => this.loadVoiceBuffer(slug, ctx))).then(() => {
-        if (cursor < slugs.length) {
-          setTimeout(pump, 150);
+        if (nextCursor < list.length) {
+          setTimeout(() => pumpBatch(list, nextCursor, batchSize, delayMs, onDone), delayMs);
+        } else {
+          onDone?.();
         }
       });
     };
-    setTimeout(pump, 120);
+
+    // Prioritize urgent dealer callouts (11 clips); stagger the 52 card callouts lazily after table entry
+    setTimeout(() => {
+      pumpBatch(extraSlugs, 0, 4, 150, () => {
+        setTimeout(() => pumpBatch(cardSlugs, 0, 2, 250), 1500);
+      });
+    }, 120);
   }
 
   /** Queue a voice clip to play immediately if idle, or strictly in FIFO order after current clips. */

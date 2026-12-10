@@ -1,5 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
 import {
@@ -37,7 +38,21 @@ export const ActionControls: React.FC = () => {
     dealInProgress,
     lastGameConfig,
     currency,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      tableId: s.tableId,
+      gameState: s.gameState,
+      selectedCardIds: s.selectedCardIds,
+      clearSelection: s.clearSelection,
+      displayName: s.displayName,
+      avatarId: s.avatarId,
+      groups: s.groups,
+      groupSelectedCards: s.groupSelectedCards,
+      dealInProgress: s.dealInProgress,
+      lastGameConfig: s.lastGameConfig,
+      currency: s.currency,
+    })),
+  );
   const currencySym = formatCurrencySymbol(currency || getCurrencyCode());
   const [confirmRejoinOpen, setConfirmRejoinOpen] = React.useState(false);
   const [switchingTable, setSwitchingTable] = React.useState(false);

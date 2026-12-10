@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
 import confetti from 'canvas-confetti';
@@ -363,12 +364,26 @@ const GameResultView: React.FC<GameResultModalProps> = ({ isOpen, onOpenScoreboa
     playerId,
     displayName,
     avatarId,
-    groups: myVisualGroups,
+    myVisualGroups,
     lastKnownHand,
     lastGameConfig,
     switchTableSession,
     setWalletBalance,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      gameState: s.gameState,
+      gameSettlement: s.gameSettlement,
+      tableId: s.tableId,
+      playerId: s.playerId,
+      displayName: s.displayName,
+      avatarId: s.avatarId,
+      myVisualGroups: s.groups,
+      lastKnownHand: s.lastKnownHand,
+      lastGameConfig: s.lastGameConfig,
+      switchTableSession: s.switchTableSession,
+      setWalletBalance: s.setWalletBalance,
+    }))
+  );
   const switchingTableRef = React.useRef<string | null>(null);
 
   const [trnResult, setTrnResult] = useState<{
@@ -459,12 +474,14 @@ const GameResultView: React.FC<GameResultModalProps> = ({ isOpen, onOpenScoreboa
     });
     if (!res.ok) {
       setIsStartingNext(false);
-      if (res.reason === 'insufficient-balance') {
-        autoCancelRef.current = true;
-        setAutoPlayPausedReason('insufficient-balance');
-      } else if (res.reason === 'cancelled') {
-        autoCancelRef.current = true;
-        setAutoPlayPausedReason('cancelled');
+      if ('reason' in res) {
+        if (res.reason === 'insufficient-balance') {
+          autoCancelRef.current = true;
+          setAutoPlayPausedReason('insufficient-balance');
+        } else if (res.reason === 'cancelled') {
+          autoCancelRef.current = true;
+          setAutoPlayPausedReason('cancelled');
+        }
       }
     }
   };
@@ -494,8 +511,11 @@ const GameResultView: React.FC<GameResultModalProps> = ({ isOpen, onOpenScoreboa
   useEffect(() => {
     if (!isOpen || !isScheduledTournament || isIntermediateDeal || !tableId || !playerId) return;
     let cancelled = false;
+    let inFlight = false;
 
     const pollTournament = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const res = await authFetch(
           `${getApiBaseUrl()}/api/tournaments/by-table/${encodeURIComponent(tableId)}?playerId=${encodeURIComponent(playerId)}`
@@ -524,6 +544,8 @@ const GameResultView: React.FC<GameResultModalProps> = ({ isOpen, onOpenScoreboa
         }
       } catch {
         // silent retry
+      } finally {
+        inFlight = false;
       }
     };
 

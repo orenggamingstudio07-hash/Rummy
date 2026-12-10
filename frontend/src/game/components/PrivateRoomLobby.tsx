@@ -139,7 +139,10 @@ export const PrivateRoomLobby: React.FC<{
   useEffect(() => {
     if (!activeRoomCode) return;
     let cancelled = false;
+    let inFlight = false;
     const poll = async () => {
+      if (inFlight) return;
+      inFlight = true;
       try {
         const res = await authFetch(
           `${getApiBaseUrl()}/api/rooms/${encodeURIComponent(activeRoomCode)}?playerId=${encodeURIComponent(playerId)}`
@@ -181,6 +184,7 @@ export const PrivateRoomLobby: React.FC<{
           notifyErr(`Room ${r.roomCode} was ${r.status.toLowerCase()}. Any pending match stake has been refunded.`);
         }
       } catch { /* ignore */ }
+      finally { inFlight = false; }
     };
     poll();
     const onVisible = () => {

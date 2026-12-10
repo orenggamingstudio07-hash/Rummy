@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../store/useGameStore';
 import { CardView } from './CardView';
 import { Plus } from 'lucide-react';
@@ -137,7 +138,19 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
     drawStage,
     advanceDrawStageToHold,
     clearDrawStage,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      groups: s.groups,
+      selectedCardIds: s.selectedCardIds,
+      gameState: s.gameState,
+      toggleSelectCard: s.toggleSelectCard,
+      moveCardsToGroup: s.moveCardsToGroup,
+      dealInProgress: s.dealInProgress,
+      drawStage: s.drawStage,
+      advanceDrawStageToHold: s.advanceDrawStageToHold,
+      clearDrawStage: s.clearDrawStage,
+    })),
+  );
 
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
   const [draggingIds, setDraggingIds] = useState<string[]>([]);

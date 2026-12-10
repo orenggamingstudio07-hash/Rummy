@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   authFetch,
   clearAuthToken,
+  DEFAULT_REQUEST_TIMEOUT_MS,
   ensureAuthToken,
   getAuthToken,
   getAuthenticatedPlayerId,
@@ -240,5 +241,28 @@ describe('authClient token & Operations boot lifecycle', () => {
     expect(sessionStorage.getItem('rummy_auth_token')).toBeNull();
     expect(localStorage.getItem('rummy_auth_token')).toBe(tab2Jwt);
     expect(localStorage.getItem('rummy_player_id')).toBe('PLAYER_TAB2');
+  });
+
+  it('aborts hung requests cleanly once the default authFetch timeout elapses', async () => {
+    vi.useFakeTimers();
+    try {
+      const valid = makeJwt('P_TIMEOUT', 6 * 3600);
+      localStorage.setItem('rummy_auth_token', valid);
+
+      globalThis.fetch = vi.fn((_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            reject(new DOMException('The operation was aborted.', 'AbortError'));
+          });
+        })
+      ) as unknown as typeof fetch;
+
+      const req = authFetch('http://localhost:8081/api/tournaments');
+      const assertion = expect(req).rejects.toMatchObject({ name: 'AbortError' });
+      await vi.advanceTimersByTimeAsync(DEFAULT_REQUEST_TIMEOUT_MS + 10);
+      await assertion;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

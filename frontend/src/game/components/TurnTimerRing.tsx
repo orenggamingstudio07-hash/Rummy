@@ -38,11 +38,14 @@ export const TurnTimerRing: React.FC<TurnTimerRingProps> = ({
 
   const initial = getTimerState();
   const [secondsRemaining, setSecondsRemaining] = useState<number>(initial.secs);
-  const [progress, setProgress] = useState<number>(initial.ratio);
   const [prevDeadline, setPrevDeadline] = useState<string | null>(turnDeadline);
   const lastTickRef = useRef<number>(-1);
   const reminderDeadlineRef = useRef<string | null>(null);
   const reminderEnabledRef = useRef<boolean>(enableDiscardVoiceReminder);
+  const arcRef = useRef<SVGCircleElement | null>(null);
+  const beadGroupRef = useRef<SVGGElement | null>(null);
+  const beadOuterRef = useRef<SVGCircleElement | null>(null);
+  const beadInnerRef = useRef<SVGCircleElement | null>(null);
   const idPrefix = useId().replace(/:/g, '');
 
   useEffect(() => {
@@ -52,27 +55,51 @@ export const TurnTimerRing: React.FC<TurnTimerRingProps> = ({
   if (turnDeadline !== prevDeadline) {
     const newState = getTimerState();
     setSecondsRemaining(newState.secs);
-    setProgress(newState.ratio);
     setPrevDeadline(turnDeadline);
   }
+
+  const vb = 100;
+  const sw = size ? (strokeWidth / size) * vb : strokeWidth * 1.5;
+  const radius = (vb - sw - 4) / 2;
+  const circumference = 2 * Math.PI * radius;
 
   useEffect(() => {
     if (!turnDeadline) {
       setSecondsRemaining(0);
-      setProgress(0);
       lastTickRef.current = -1;
       return;
     }
 
-    const updateTimer = () => {
-      const deadline = new Date(turnDeadline).getTime();
-      const now = Date.now();
-      const msLeft = Math.max(0, deadline - now);
-      const secs = Math.ceil(msLeft / 1000);
-      const ratio = Math.min(1, Math.max(0, msLeft / (totalDurationSeconds * 1000)));
+    const deadlineMs = new Date(turnDeadline).getTime();
+    let cancelled = false;
+    let rafId = 0;
+    let lastDrawAt = 0;
 
-      setSecondsRemaining(secs);
-      setProgress(ratio);
+    const applyVisuals = (msLeft: number) => {
+      const ratio = Math.min(1, Math.max(0, msLeft / (totalDurationSeconds * 1000)));
+      const dashOffset = circumference * (1 - ratio);
+      if (arcRef.current) {
+        arcRef.current.setAttribute('stroke-dashoffset', dashOffset.toFixed(2));
+      }
+      const angle = ratio * 2 * Math.PI;
+      const bx = (vb / 2 + radius * Math.cos(angle)).toFixed(2);
+      const by = (vb / 2 + radius * Math.sin(angle)).toFixed(2);
+      if (beadGroupRef.current) {
+        beadGroupRef.current.style.display = ratio > 0.02 && ratio < 0.99 ? '' : 'none';
+      }
+      if (beadOuterRef.current) {
+        beadOuterRef.current.setAttribute('cx', bx);
+        beadOuterRef.current.setAttribute('cy', by);
+      }
+      if (beadInnerRef.current) {
+        beadInnerRef.current.setAttribute('cx', bx);
+        beadInnerRef.current.setAttribute('cy', by);
+      }
+    };
+
+    const checkSecondTick = (msLeft: number) => {
+      const secs = Math.ceil(msLeft / 1000);
+      setSecondsRemaining((prev) => (prev === secs ? prev : secs));
 
       // Soft audio tick in critical urgency (last 5 seconds)
       if (enableTickSound && secs <= 5 && secs > 0 && lastTickRef.current !== secs) {
@@ -92,10 +119,42 @@ export const TurnTimerRing: React.FC<TurnTimerRingProps> = ({
       }
     };
 
-    updateTimer();
-    const interval = setInterval(updateTimer, 100);
-    return () => clearInterval(interval);
-  }, [turnDeadline, totalDurationSeconds, enableTickSound]);
+    const initialLeft = Math.max(0, deadlineMs - Date.now());
+    checkSecondTick(initialLeft);
+    applyVisuals(initialLeft);
+
+    const backupInterval = window.setInterval(() => {
+      if (cancelled) return;
+      const left = Math.max(0, deadlineMs - Date.now());
+      checkSecondTick(left);
+      applyVisuals(left);
+    }, 250);
+
+    const hasRaf = typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function';
+    if (hasRaf) {
+      const frame = (ts: number) => {
+        if (cancelled) return;
+        const left = Math.max(0, deadlineMs - Date.now());
+        if (ts - lastDrawAt >= 33) {
+          lastDrawAt = ts;
+          applyVisuals(left);
+          checkSecondTick(left);
+        }
+        if (left > 0) {
+          rafId = window.requestAnimationFrame(frame);
+        }
+      };
+      rafId = window.requestAnimationFrame(frame);
+    }
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(backupInterval);
+      if (hasRaf && rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [turnDeadline, totalDurationSeconds, enableTickSound, radius, circumference]);
 
   if (!turnDeadline || secondsRemaining <= 0) {
     return null;
@@ -109,10 +168,7 @@ export const TurnTimerRing: React.FC<TurnTimerRingProps> = ({
     phase = 'warning';
   }
 
-  const vb = 100;
-  const sw = size ? (strokeWidth / size) * vb : strokeWidth * 1.5;
-  const radius = (vb - sw - 4) / 2;
-  const circumference = 2 * Math.PI * radius;
+  const progress = initial.ratio;
   const strokeDashoffset = circumference * (1 - progress);
 
   // Calculate coordinates of the leading-edge bead (in -90deg rotated space)
@@ -223,6 +279,7 @@ export const TurnTimerRing: React.FC<TurnTimerRingProps> = ({
         <g style={{ transform: 'rotate(-90deg)', transformOrigin: `${vb / 2}px ${vb / 2}px` }}>
           {/* Active Glowing Progress Arc */}
           <circle
+            ref={arcRef}
             cx={vb / 2}
             cy={vb / 2}
             r={radius}
@@ -237,23 +294,28 @@ export const TurnTimerRing: React.FC<TurnTimerRingProps> = ({
           />
 
           {/* Leading-Edge Glowing Orb / Flare Bead */}
-          {showBead && (
-            <g className="turn-timer-bead-group" filter={`url(#${glowId})`}>
-              <circle
-                cx={beadX}
-                cy={beadY}
-                r={sw * 0.9}
-                fill={phase === 'critical' ? '#fda4af' : phase === 'warning' ? '#fef08a' : '#a7f3d0'}
-                opacity={0.85}
-              />
-              <circle
-                cx={beadX}
-                cy={beadY}
-                r={sw * 0.45}
-                fill="#ffffff"
-              />
-            </g>
-          )}
+          <g
+            ref={beadGroupRef}
+            className="turn-timer-bead-group"
+            filter={`url(#${glowId})`}
+            style={showBead ? undefined : { display: 'none' }}
+          >
+            <circle
+              ref={beadOuterRef}
+              cx={beadX}
+              cy={beadY}
+              r={sw * 0.9}
+              fill={phase === 'critical' ? '#fda4af' : phase === 'warning' ? '#fef08a' : '#a7f3d0'}
+              opacity={0.85}
+            />
+            <circle
+              ref={beadInnerRef}
+              cx={beadX}
+              cy={beadY}
+              r={sw * 0.45}
+              fill="#ffffff"
+            />
+          </g>
         </g>
       </svg>
 

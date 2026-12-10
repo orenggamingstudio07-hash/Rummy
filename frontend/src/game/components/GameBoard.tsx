@@ -1,4 +1,5 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
 import { OpponentSeat, type SeatPosition } from './OpponentSeat';
@@ -16,9 +17,16 @@ import {
   getDeclareFeedbackSnapshot,
   subscribeDeclareFeedback,
 } from '../audio/declareFeedback';
-import { GameResultModal } from './GameResultModal';
-import { InsufficientBalanceModal } from './InsufficientBalanceModal';
-import { PoolScoreboardModal } from './PoolScoreboardModal';
+
+const GameResultModal = lazy(() =>
+  import('./GameResultModal').then((m) => ({ default: m.GameResultModal }))
+);
+const InsufficientBalanceModal = lazy(() =>
+  import('./InsufficientBalanceModal').then((m) => ({ default: m.InsufficientBalanceModal }))
+);
+const PoolScoreboardModal = lazy(() =>
+  import('./PoolScoreboardModal').then((m) => ({ default: m.PoolScoreboardModal }))
+);
 import { cancelQuickMatch } from '../utils/quickMatch';
 import { useLandscapeGate } from './LandscapeGate';
 import { useModalScroll } from '../hooks/useModalScroll';
@@ -80,7 +88,28 @@ export const GameBoard: React.FC = () => {
     tableTransitionMessage,
     insufficientBalanceInfo,
     setInsufficientBalanceInfo,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      tableId: s.tableId,
+      gameState: s.gameState,
+      groups: s.groups,
+      connectionStatus: s.connectionStatus,
+      errorMessage: s.errorMessage,
+      lastGameConfig: s.lastGameConfig,
+      resumePending: s.resumePending,
+      displayName: s.displayName,
+      avatarId: s.avatarId,
+      walletBalance: s.walletBalance,
+      setWalletBalance: s.setWalletBalance,
+      currency: s.currency,
+      setLaunchMeta: s.setLaunchMeta,
+      setSessionInvalidInfo: s.setSessionInvalidInfo,
+      playerId: s.playerId,
+      tableTransitionMessage: s.tableTransitionMessage,
+      insufficientBalanceInfo: s.insufficientBalanceInfo,
+      setInsufficientBalanceInfo: s.setInsufficientBalanceInfo,
+    })),
+  );
 
   useEffect(() => {
     if (!playerId) return;
@@ -170,6 +199,12 @@ export const GameBoard: React.FC = () => {
       gameState?.gameStatus === 'IN_PROGRESS'
     ) {
       soundEngine.preloadVoicePack();
+    }
+    if (gameState?.gameStatus === 'IN_PROGRESS' || gameState?.gameStatus === 'SHOWDOWN') {
+      const t = window.setTimeout(() => {
+        void import('./GameResultModal');
+      }, 1500);
+      return () => window.clearTimeout(t);
     }
   }, [gameState?.gameStatus]);
 
@@ -605,11 +640,10 @@ export const GameBoard: React.FC = () => {
         >
           {waitingForDeclareFeedback && declareFeedback.kind && (
             <div
-              className={`board-declare-toast ${
-                declareFeedback.kind === 'VALID_SHOW'
-                  ? 'board-declare-toast--valid'
-                  : 'board-declare-toast--wrong'
-              }`}
+              className={`board-declare-toast ${declareFeedback.kind === 'VALID_SHOW'
+                ? 'board-declare-toast--valid'
+                : 'board-declare-toast--wrong'
+                }`}
               role="status"
             >
               {declareFeedback.kind === 'VALID_SHOW'
@@ -842,20 +876,22 @@ export const GameBoard: React.FC = () => {
         </div>
       </main>
 
-      <GameResultModal
-        isOpen={resultModalOpen}
-        onOpenScoreboard={() => setScoreboardOpen(true)}
-      />
+      <Suspense fallback={null}>
+        <GameResultModal
+          isOpen={resultModalOpen}
+          onOpenScoreboard={() => setScoreboardOpen(true)}
+        />
 
-      <PoolScoreboardModal
-        isOpen={scoreboardOpen}
-        onClose={() => setScoreboardOpen(false)}
-      />
+        <PoolScoreboardModal
+          isOpen={scoreboardOpen}
+          onClose={() => setScoreboardOpen(false)}
+        />
 
-      <InsufficientBalanceModal
-        info={insufficientBalanceInfo}
-        onClose={() => setInsufficientBalanceInfo(null)}
-      />
+        <InsufficientBalanceModal
+          info={insufficientBalanceInfo}
+          onClose={() => setInsufficientBalanceInfo(null)}
+        />
+      </Suspense>
 
       {/* Combined Table Details & Safe Leave Modal */}
       {menuOpen && (

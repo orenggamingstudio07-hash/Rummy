@@ -1,10 +1,16 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from './game/store/useGameStore';
 import { socketClient } from './game/websocket/GameSocketClient';
-import { LobbyScreen } from './game/components/LobbyScreen';
-import { GameBoard } from './game/components/GameBoard';
 import { AppErrorBoundary } from './game/components/AppErrorBoundary';
 import { LandscapeGate } from './game/components/LandscapeGate';
+
+const LobbyScreen = lazy(() =>
+  import('./game/components/LobbyScreen').then((m) => ({ default: m.LobbyScreen }))
+);
+const GameBoard = lazy(() =>
+  import('./game/components/GameBoard').then((m) => ({ default: m.GameBoard }))
+);
 import { installSoundUnlock } from './game/audio/soundEngine';
 import { preloadLobbyArt } from './game/utils/preloadLobbyArt';
 import {
@@ -69,13 +75,14 @@ async function redeemLaunchCodeInUrl(): Promise<
     // Expired or invalid launch links must never fall back to an older cached player session.
     clearAuthToken();
     clearActiveSessionLocal();
+    const failure = 'error' in result ? result : null;
     return {
       status: 'failed',
       problem: {
-        kind: result.error === 'SESSION_INVALID' ? 'session-invalid' : 'expired-link',
-        message: result.message,
-        errorCode: result.errorCode,
-        closeUrl: result.closeUrl ?? getCloseUrl(),
+        kind: failure?.error === 'SESSION_INVALID' ? 'session-invalid' : 'expired-link',
+        message: failure?.message,
+        errorCode: failure?.errorCode,
+        closeUrl: failure?.closeUrl ?? getCloseUrl(),
       },
     };
   }
@@ -116,7 +123,15 @@ function restoreLocalSessionIfAny(): boolean {
 }
 
 export function App() {
-  const { gameState, hasJoinedTable, resumePending, sessionInvalidInfo, closeUrl } = useGameStore();
+  const { gameState, hasJoinedTable, resumePending, sessionInvalidInfo, closeUrl } = useGameStore(
+    useShallow((s) => ({
+      gameState: s.gameState,
+      hasJoinedTable: s.hasJoinedTable,
+      resumePending: s.resumePending,
+      sessionInvalidInfo: s.sessionInvalidInfo,
+      closeUrl: s.closeUrl,
+    }))
+  );
   // Restore local table synchronously so first paint can show GameBoard (not blank)
   const [bootDone, setBootDone] = useState(() => {
     if (!hasLaunchCodeInUrl()) {
@@ -140,7 +155,9 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    fetch(`${getApiBaseUrl()}/api/auth/config`)
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    fetch(`${getApiBaseUrl()}/api/auth/config`, { signal: controller.signal })
       .then((r) => r.json())
       .then((data) => {
         if (data?.mockOperatorEnabled) {
@@ -151,6 +168,10 @@ export function App() {
         }
       })
       .catch(() => {});
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -242,6 +263,15 @@ export function App() {
   // Soft-reconnect: stay on GameBoard while reclaiming table
   const inGame = hasJoinedTable && (gameState !== null || resumePending);
 
+  // Prefetch GameBoard chunk once boot succeeds in lobby so entering a table feels instant
+  useEffect(() => {
+    if (!bootDone || noSession || inGame) return;
+    const timer = window.setTimeout(() => {
+      void import('./game/components/GameBoard');
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [bootDone, noSession, inGame]);
+
   if (bootDone && noSession) {
     const effectiveCloseUrl = noSession.closeUrl ?? closeUrl ?? getCloseUrl();
     if (effectiveCloseUrl) {
@@ -327,13 +357,21 @@ export function App() {
   return (
     <AppErrorBoundary>
       <div className="app-frame">
-        {inGame ? (
-          <LandscapeGate enabled hideFloatingBadge>
-            <GameBoard />
-          </LandscapeGate>
-        ) : (
-          <LobbyScreen />
-        )}
+        <Suspense
+          fallback={
+            <div className="app-frame" style={{ display: 'grid', placeItems: 'center', color: '#94a3b8', fontSize: 13 }}>
+              Loading…
+            </div>
+          }
+        >
+          {inGame ? (
+            <LandscapeGate enabled hideFloatingBadge>
+              <GameBoard />
+            </LandscapeGate>
+          ) : (
+            <LobbyScreen />
+          )}
+        </Suspense>
         {sessionInvalidInfo && (
           <div className="royal-dialog-backdrop" role="presentation" style={{ zIndex: 9999 }}>
             <div className="royal-dialog-card" role="alertdialog" aria-modal="true" aria-labelledby="session-expired-title">

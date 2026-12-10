@@ -1,10 +1,18 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
 import { InsufficientBalanceModal, type InsufficientBalanceInfo } from './InsufficientBalanceModal';
-import { PrivateRoomLobby } from './PrivateRoomLobby';
-import { HistoryPage } from './HistoryPage';
-import { NotificationsPage } from './NotificationsPage';
+
+const PrivateRoomLobby = lazy(() =>
+  import('./PrivateRoomLobby').then((m) => ({ default: m.PrivateRoomLobby }))
+);
+const HistoryPage = lazy(() =>
+  import('./HistoryPage').then((m) => ({ default: m.HistoryPage }))
+);
+const NotificationsPage = lazy(() =>
+  import('./NotificationsPage').then((m) => ({ default: m.NotificationsPage }))
+);
 import {
   Coins,
   Play,
@@ -155,7 +163,30 @@ export const LobbyScreen: React.FC = () => {
     setSessionInvalidInfo,
     insufficientBalanceInfo,
     setInsufficientBalanceInfo,
-  } = useGameStore();
+  } = useGameStore(
+    useShallow((s) => ({
+      displayName: s.displayName,
+      setSession: s.setSession,
+      setDisplayName: s.setDisplayName,
+      avatarId: s.avatarId,
+      setAvatarId: s.setAvatarId,
+      setHasJoinedTable: s.setHasJoinedTable,
+      setPendingFreshDealTableId: s.setPendingFreshDealTableId,
+      connectionStatus: s.connectionStatus,
+      playerId: s.playerId,
+      autoMatchmakePending: s.autoMatchmakePending,
+      setAutoMatchmakePending: s.setAutoMatchmakePending,
+      setLastGameConfig: s.setLastGameConfig,
+      walletBalance: s.walletBalance,
+      setWalletBalance: s.setWalletBalance,
+      currency: s.currency,
+      closeUrl: s.closeUrl,
+      setLaunchMeta: s.setLaunchMeta,
+      setSessionInvalidInfo: s.setSessionInvalidInfo,
+      insufficientBalanceInfo: s.insufficientBalanceInfo,
+      setInsufficientBalanceInfo: s.setInsufficientBalanceInfo,
+    }))
+  );
 
   const [localName, setLocalName] = useState(displayName);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -181,11 +212,14 @@ export const LobbyScreen: React.FC = () => {
 
   useEffect(() => {
     let active = true;
+    let inFlight = false;
     const pollUnread = async () => {
+      if (inFlight) return;
       if (!playerId) {
         if (active) setUnreadNotifCount(0);
         return;
       }
+      inFlight = true;
       try {
         const res = await authFetch(`${getApiBaseUrl()}/api/notifications/unread-count?playerId=${encodeURIComponent(playerId)}`);
         if (!res.ok) return;
@@ -195,6 +229,8 @@ export const LobbyScreen: React.FC = () => {
         }
       } catch {
         // silent poll
+      } finally {
+        inFlight = false;
       }
     };
     void pollUnread();
@@ -519,7 +555,10 @@ export const LobbyScreen: React.FC = () => {
       setMmQueueTime(0);
       setMmTicketId(data.ticketId);
 
+      let ticketPollInFlight = false;
       pollIntervalRef.current = window.setInterval(async () => {
+        if (ticketPollInFlight) return;
+        ticketPollInFlight = true;
         try {
           const pollRes = await authFetch(`${getApiBaseUrl()}/api/matchmaking/ticket/${data.ticketId}`);
           if (!pollRes.ok) return;
@@ -545,6 +584,8 @@ export const LobbyScreen: React.FC = () => {
           }
         } catch {
           // retry next poll
+        } finally {
+          ticketPollInFlight = false;
         }
       }, 1000);
     } catch (err: unknown) {
@@ -676,6 +717,7 @@ export const LobbyScreen: React.FC = () => {
       <main
         className={`lobby-main${currentPage === 'SELECT_VARIANT' && !inWaitingLobby ? ' lobby-main--variants' : currentPage === 'HISTORY' || currentPage === 'NOTIFICATIONS' ? ' lobby-main--history' : ''}`}
       >
+        <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>Loading…</div>}>
         {rematchNotice && isMatchmaking && (
           <div
             style={{
@@ -1216,6 +1258,7 @@ export const LobbyScreen: React.FC = () => {
             onUnreadChange={setUnreadNotifCount}
           />
         )}
+        </Suspense>
       </main>
 
       {/* Matchmaking Overlay — Step 2 stake-card style */}

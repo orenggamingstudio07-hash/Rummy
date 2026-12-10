@@ -45,6 +45,24 @@ class GameSocketClient {
 
   constructor() {
     this.url = getWsBaseUrl();
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('online', () => {
+        if (this.isExplicitDisconnect) return;
+        if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+          return;
+        }
+        this.reconnectAttempts = 0;
+        if (this.reconnectTimer !== null) {
+          clearTimeout(this.reconnectTimer);
+          this.reconnectTimer = null;
+        }
+        const jitter = Math.round(150 + Math.random() * 450);
+        this.reconnectTimer = window.setTimeout(() => {
+          this.reconnectTimer = null;
+          void ensureAuthToken().finally(() => this.connect());
+        }, jitter);
+      });
+    }
   }
 
   public connect(): void {
@@ -500,10 +518,11 @@ class GameSocketClient {
     }
     this.recoveryAttempts += 1;
     useGameStore.getState().setErrorMessage('Server restarted — restoring your game…');
+    const recoveryJitter = 4000 + Math.round(Math.random() * 2000);
     this.recoveryTimer = window.setTimeout(() => {
       this.recoveryTimer = null;
       this.joinTable();
-    }, 5000);
+    }, recoveryJitter);
   }
 
   /** If GAME_VIEW never arrives after refresh, retry JOIN a couple of times. */
@@ -543,17 +562,25 @@ class GameSocketClient {
   }
 
   private scheduleReconnect(): void {
+    if (this.reconnectTimer !== null) return;
+    const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
     const limit = useGameStore.getState().hasJoinedTable
       ? this.maxReconnectAttemptsAtTable
       : this.maxReconnectAttempts;
-    if (this.reconnectAttempts >= limit) {
+    if (!isOffline && this.reconnectAttempts >= limit) {
       console.error('[WS] Max reconnect attempts reached');
       return;
     }
-    const delay = Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 10000);
-    this.reconnectAttempts++;
-    console.log(`[WS] Scheduling reconnect #${this.reconnectAttempts} in ${Math.round(delay)}ms`);
+    const baseDelay = isOffline
+      ? 10000
+      : Math.min(1000 * Math.pow(1.5, this.reconnectAttempts), 10000);
+    const delay = Math.round(baseDelay * (0.7 + Math.random() * 0.6));
+    if (!isOffline) {
+      this.reconnectAttempts++;
+    }
+    console.log(`[WS] Scheduling reconnect #${this.reconnectAttempts} in ${delay}ms`);
     this.reconnectTimer = window.setTimeout(() => {
+      this.reconnectTimer = null;
       // Handshake is rejected without a valid JWT, so renew it before retrying
       void ensureAuthToken().finally(() => this.connect());
     }, delay);

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { OpponentView } from '../types/game';
 import { TurnTimerRing } from './TurnTimerRing';
 import { getAvatarForPlayer, photoForCharacter } from '../utils/avatarUtils';
@@ -26,7 +27,7 @@ interface OpponentSeatProps {
   displayCount?: number;
 }
 
-export const OpponentSeat: React.FC<OpponentSeatProps> = ({
+export const OpponentSeat: React.FC<OpponentSeatProps> = React.memo(({
   player,
   activePlayerId,
   turnDeadline,
@@ -35,8 +36,31 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
   position = 'top',
   displayCount,
 }) => {
-  const dealInProgress = useGameStore((s) => s.dealInProgress);
-  const gameState = useGameStore((s) => s.gameState);
+  const {
+    dealInProgress,
+    eliminationThreshold,
+    totalDeals,
+    rulesetId,
+    winnerId,
+    tournamentWinnerId,
+    dealerSeatIndex,
+    showdownDeadline,
+    inAutoPlay,
+    inExtraTime,
+  } = useGameStore(
+    useShallow((s) => ({
+      dealInProgress: s.dealInProgress,
+      eliminationThreshold: s.gameState?.eliminationThreshold,
+      totalDeals: s.gameState?.totalDeals,
+      rulesetId: s.gameState?.rulesetId,
+      winnerId: s.gameState?.winnerId,
+      tournamentWinnerId: s.gameState?.tournamentWinnerId,
+      dealerSeatIndex: s.gameState?.dealerSeatIndex,
+      showdownDeadline: s.gameState?.showdownDeadline,
+      inAutoPlay: s.gameState?.inAutoPlay,
+      inExtraTime: s.gameState?.inExtraTime,
+    })),
+  );
 
   if (!player) {
     return (
@@ -75,8 +99,7 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
         <div
           className="empty-seat-nameplate"
           style={{
-            background: 'linear-gradient(180deg, rgba(20, 36, 26, 0.94) 0%, rgba(8, 18, 12, 0.98) 100%)',
-            backdropFilter: 'blur(8px)',
+            background: 'linear-gradient(180deg, rgba(20, 36, 26, 0.96) 0%, rgba(8, 18, 12, 0.98) 100%)',
             border: '1px solid rgba(251, 191, 36, 0.45)',
             borderRadius: '12px',
             padding: '3px 10px',
@@ -130,9 +153,9 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
     );
   }
 
-  const threshold = gameState?.eliminationThreshold ?? 0;
+  const threshold = eliminationThreshold ?? 0;
   const isPool = threshold > 0;
-  const isDeals = (gameState?.totalDeals ?? 0) > 1 || (gameState?.rulesetId ?? '').toUpperCase().includes('DEAL');
+  const isDeals = (totalDeals ?? 0) > 1 || (rulesetId ?? '').toUpperCase().includes('DEAL');
   const chipBalance = player.chipBalance ?? 0;
   const isEliminated = player.status === 'ELIMINATED' || !!player.isEliminated;
   const isCurrentTurn = activePlayerId === player.playerId && !dealInProgress && !isEliminated;
@@ -141,15 +164,15 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
   const isWinner =
     !isEliminated &&
     (isDeclared ||
-      (gameState?.winnerId && gameState.winnerId === player.playerId) ||
-      (gameState?.tournamentWinnerId && gameState.tournamentWinnerId === player.playerId));
+      (winnerId && winnerId === player.playerId) ||
+      (tournamentWinnerId && tournamentWinnerId === player.playerId));
   const isLost =
     !isEliminated &&
     !isDropped &&
     !isWinner &&
     (gameStatus === 'SHOWDOWN' || gameStatus === 'COMPLETED') &&
-    Boolean(gameState?.winnerId || gameState?.tournamentWinnerId);
-  const isDealer = seatNumber === gameState?.dealerSeatIndex;
+    Boolean(winnerId || tournamentWinnerId);
+  const isDealer = seatNumber === dealerSeatIndex;
   const isDangerZone = isPool && !isEliminated && (player.cumulativeScore ?? 0) >= threshold * 0.75;
   const avatar = getAvatarForPlayer(player.displayName || player.playerId);
   const resolvedPhoto = player.avatarId ? photoForCharacter(player.avatarId) : avatar.photo;
@@ -158,7 +181,7 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
   const isRightSide =
     position === 'right' || position === 'top-right' || position === 'bottom-right';
 
-  const isShowdownWaiting = gameStatus === 'SHOWDOWN' && !isEliminated && gameState?.winnerId !== player.playerId;
+  const isShowdownWaiting = gameStatus === 'SHOWDOWN' && !isEliminated && winnerId !== player.playerId;
 
   const avatarElement = (
     <div className="opponent-avatar-wrap">
@@ -183,11 +206,11 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
       {(isCurrentTurn || isShowdownWaiting) && (
         <div className="opponent-avatar-timer">
           <TurnTimerRing
-            turnDeadline={gameStatus === 'SHOWDOWN' ? (gameState?.showdownDeadline ?? null) : (turnDeadline ?? null)}
+            turnDeadline={gameStatus === 'SHOWDOWN' ? (showdownDeadline ?? null) : (turnDeadline ?? null)}
             strokeWidth={4.5}
-            totalDurationSeconds={gameStatus === 'SHOWDOWN' ? 30 : gameState?.inAutoPlay ? 3 : 30}
+            totalDurationSeconds={gameStatus === 'SHOWDOWN' ? 30 : inAutoPlay ? 3 : 30}
             showBadge={false}
-            extraTime={!!gameState?.inExtraTime && gameStatus !== 'SHOWDOWN'}
+            extraTime={!!inExtraTime && gameStatus !== 'SHOWDOWN'}
           />
         </div>
       )}
@@ -435,4 +458,4 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = ({
       </div>
     </div>
   );
-};
+});
