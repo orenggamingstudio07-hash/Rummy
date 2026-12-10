@@ -20,8 +20,9 @@ import java.util.*;
 final class TwentyOneCardBotSolver {
 
     private static final int MISSING_PURE_WEIGHT = 35;
-    private static final int MAX_PURE_DFS_NODES = 260;
-    private static final int MAX_OTHER_DFS_NODES = 180;
+    private static final int MAX_PURE_DFS_NODES = 650;
+    private static final int MAX_OTHER_DFS_NODES = 500;
+    private static final int MAX_DECLARE_PHASE2_CHECKS = 400;
 
     record Evaluation(
             int cost,
@@ -40,12 +41,26 @@ final class TwentyOneCardBotSolver {
             CardGroup group
     ) {}
 
+    /**
+     * Secondary meld template decoupling natural cards ({@code naturalMask}) from specific joker
+     * slots ({@code jokersNeeded}), so multi-joker 21-card hands can pair any free jokers cleanly.
+     */
+    private record SecondaryTemplate(
+            int naturalMask,
+            int jokersNeeded,
+            GroupType type,
+            int cardCount,
+            int naturalPoints
+    ) {}
+
     private final List<CardInstance> cards;
     private final Card cutJoker;
     private final int fullMask;
+    private final int allJokersMask;
     private final int[] cardPoints;
+    private final List<Integer> jokerIndices;
     private final List<MeldCandidate> pureCandidates;
-    private final List<MeldCandidate> secondaryCandidates;
+    private final List<SecondaryTemplate> secondaryTemplates;
 
     TwentyOneCardBotSolver(List<CardInstance> hand, Card cutJoker) {
         this.cards = List.copyOf(hand);
@@ -56,15 +71,24 @@ final class TwentyOneCardBotSolver {
         int n = cards.size();
         this.fullMask = (1 << n) - 1;
         this.cardPoints = new int[n];
+        List<Integer> jIndices = new ArrayList<>();
+        int jMask = 0;
         for (int i = 0; i < n; i++) {
-            cardPoints[i] = cards.get(i).getCard().points(cutJoker);
+            CardInstance ci = cards.get(i);
+            cardPoints[i] = ci.getCard().points(cutJoker);
+            if (ci.isPrintedJoker() || ci.getCard().isWildJoker(cutJoker)) {
+                jIndices.add(i);
+                jMask |= (1 << i);
+            }
         }
+        this.jokerIndices = List.copyOf(jIndices);
+        this.allJokersMask = jMask;
 
         List<MeldCandidate> pure = new ArrayList<>();
-        List<MeldCandidate> secondary = new ArrayList<>();
+        List<SecondaryTemplate> secondary = new ArrayList<>();
         buildCandidates(pure, secondary);
         this.pureCandidates = pure;
-        this.secondaryCandidates = secondary;
+        this.secondaryTemplates = secondary;
     }
 
     int fullMask() {
@@ -116,37 +140,46 @@ final class TwentyOneCardBotSolver {
             }
         }
 
-        // 2. Find top pure-sequence / tunnela bases maximizing min(3, pureCount) then points saved
-        List<int[]> topBases = new ArrayList<>();
-        findBestPureBases(purePool, topBases);
-        if (topBases.isEmpty()) {
-            topBases.add(new int[] {0, 0}); // mask, pureCount
+        // 2. Pre-filter secondary templates to naturals & jokers present in subMask
+        int subNaturals = subMask & ~allJokersMask;
+        int subJokersAvailable = Integer.bitCount(subMask & allJokersMask);
+        List<SecondaryTemplate> secPool = new ArrayList<>();
+        int secNatUnionMask = 0;
+        for (SecondaryTemplate tmpl : secondaryTemplates) {
+            if ((tmpl.naturalMask() & ~subNaturals) == 0 && tmpl.jokersNeeded() <= subJokersAvailable) {
+                secPool.add(tmpl);
+                if (tmpl.naturalMask() != 0) {
+                    secNatUnionMask |= tmpl.naturalMask();
+                }
+            }
         }
 
-        // 3. Collect applicable secondary (impure / set) candidates inside subMask
-        List<MeldCandidate> secPool = new ArrayList<>();
-        for (MeldCandidate cand : secondaryCandidates) {
-            if ((cand.mask() & ~subMask) == 0) {
-                secPool.add(cand);
-            }
+        // 3. Find top pure-sequence / tunnela bases maximizing min(3, pureCount), plus a basis that preserves secondary sets/impures
+        List<int[]> topBases = new ArrayList<>();
+        findBestPureBases(purePool, secNatUnionMask, topBases);
+        if (topBases.isEmpty()) {
+            topBases.add(new int[] {0, 0}); // mask, pureCount
         }
 
         int bestCost = Integer.MAX_VALUE;
         int bestUsedMask = 0;
         int bestPureCount = 0;
-        List<MeldCandidate> bestMelds = List.of();
+        List<CardGroup> bestMelds = List.of();
 
         for (int[] base : topBases) {
             int pureUsedMask = base[0];
             int pureCount = base[1];
             int remainingMask = subMask & ~pureUsedMask;
+            int remainingNaturals = remainingMask & ~allJokersMask;
+            int remainingJokerMask = remainingMask & allJokersMask;
 
-            BestSecondary sec = findBestSecondary(secPool, remainingMask);
-            int totalUsedMask = pureUsedMask | sec.usedMask;
+            BestSecondary sec = findBestSecondary(secPool, remainingNaturals, Integer.bitCount(remainingJokerMask));
+            MaterializedSecondary realized = materializeSecondary(sec.picked(), remainingJokerMask);
+            int totalUsedMask = pureUsedMask | realized.usedMask();
             int freeMask = subMask & ~totalUsedMask;
             int freeCount = Integer.bitCount(freeMask);
 
-            int nonPureMeldedNaturalPts = sec.naturalPoints;
+            int nonPureMeldedNaturalPts = sec.naturalPoints();
             int unmeldedPts = sumMaskPoints(freeMask);
 
             // Mirror TwentyOneCardRummyRules scoring: until 3 pure sequences exist, sets/impures still count as risk
@@ -162,124 +195,189 @@ final class TwentyOneCardBotSolver {
                 bestCost = effectiveCost;
                 bestUsedMask = totalUsedMask;
                 bestPureCount = pureCount;
-                bestMelds = combineMelds(purePool, pureUsedMask, sec.picked);
+                bestMelds = combineMelds(purePool, pureUsedMask, realized.groups());
             }
         }
 
         int freeMask = subMask & ~bestUsedMask;
-        List<CardGroup> groups = new ArrayList<>(bestMelds.size());
-        for (MeldCandidate m : bestMelds) {
-            groups.add(m.group());
-        }
-        return new Evaluation(bestCost, freeMask, Integer.bitCount(freeMask), bestPureCount, bestUsedMask, groups);
+        return new Evaluation(bestCost, freeMask, Integer.bitCount(freeMask), bestPureCount, bestUsedMask, bestMelds);
     }
 
     Optional<List<CardGroup>> findDeclaration(int subMask, RummyRules rules) {
-        List<MeldCandidate> all = new ArrayList<>(pureCandidates.size() + secondaryCandidates.size());
-        int pureAvailable = 0;
+        List<MeldCandidate> purePool = new ArrayList<>();
         for (MeldCandidate c : pureCandidates) {
             if ((c.mask() & ~subMask) == 0) {
-                all.add(c);
-                pureAvailable++;
+                purePool.add(c);
             }
         }
-        if (pureAvailable < 3) {
+        if (purePool.size() < 3) {
             return Optional.empty();
         }
-        for (MeldCandidate c : secondaryCandidates) {
-            if ((c.mask() & ~subMask) == 0) {
-                all.add(c);
+        // Prefer minimal 3-card pures first so multi-card runs can also split into 2+ pures
+        purePool.sort(Comparator.comparingInt(MeldCandidate::cardCount)
+                .thenComparingInt(MeldCandidate::totalPoints).reversed());
+
+        int subNaturals = subMask & ~allJokersMask;
+        int subJokersAvailable = Integer.bitCount(subMask & allJokersMask);
+        List<SecondaryTemplate> secPool = new ArrayList<>();
+        for (SecondaryTemplate t : secondaryTemplates) {
+            if (t.naturalMask() != 0 && (t.naturalMask() & ~subNaturals) == 0 && t.jokersNeeded() <= subJokersAvailable) {
+                secPool.add(t);
             }
         }
 
         int n = cards.size();
         @SuppressWarnings("unchecked")
-        List<MeldCandidate>[] coveringBit = new List[n];
+        List<SecondaryTemplate>[] secByBit = new List[n];
         for (int i = 0; i < n; i++) {
-            coveringBit[i] = new ArrayList<>();
+            secByBit[i] = new ArrayList<>();
         }
-        for (MeldCandidate c : all) {
-            for (int m = c.mask(); m != 0; m &= m - 1) {
-                coveringBit[Integer.numberOfTrailingZeros(m)].add(c);
+        for (SecondaryTemplate t : secPool) {
+            for (int m = t.naturalMask(); m != 0; m &= m - 1) {
+                secByBit[Integer.numberOfTrailingZeros(m)].add(t);
             }
         }
 
-        List<MeldCandidate> chosen = new ArrayList<>();
-        int[] steps = new int[1];
-        if (searchExactCover(coveringBit, subMask, 0, chosen, rules, steps)) {
-            List<CardGroup> groups = new ArrayList<>(chosen.size());
-            for (MeldCandidate m : chosen) {
-                groups.add(m.group());
-            }
-            return Optional.of(groups);
-        }
-        return Optional.empty();
+        List<MeldCandidate> chosenPures = new ArrayList<>();
+        int[] checksRemaining = new int[] {MAX_DECLARE_PHASE2_CHECKS};
+        List<CardGroup> answer = searchDeclarationPures(
+                purePool, 0, subMask, 0, 0, chosenPures, secByBit, rules, checksRemaining);
+        return Optional.ofNullable(answer);
     }
 
-    private boolean searchExactCover(
-            List<MeldCandidate>[] coveringBit,
-            int remainingMask,
+    private List<CardGroup> searchDeclarationPures(
+            List<MeldCandidate> purePool,
+            int idx,
+            int subMask,
+            int pureUsedMask,
             int pureCount,
-            List<MeldCandidate> chosen,
+            List<MeldCandidate> chosenPures,
+            List<SecondaryTemplate>[] secByBit,
             RummyRules rules,
-            int[] steps
+            int[] checksRemaining
     ) {
-        if (steps[0]++ > 3500) {
-            return false;
+        if (checksRemaining[0] <= 0) {
+            return null;
         }
-        if (remainingMask == 0) {
-            if (pureCount < 3) {
-                return false;
+        if (pureCount >= 3) {
+            checksRemaining[0]--;
+            int remMask = subMask & ~pureUsedMask;
+            int remNaturals = remMask & ~allJokersMask;
+            int remJokerMask = remMask & allJokersMask;
+            List<SecondaryTemplate> chosenSec = new ArrayList<>();
+            int[] stepBudget = new int[] {1200};
+            if (searchSecondaryCover(secByBit, remNaturals, Integer.bitCount(remJokerMask), chosenSec, stepBudget)) {
+                List<CardGroup> assembled = buildDeclarationGroups(chosenPures, chosenSec, remJokerMask);
+                if (assembled != null && rules.validateDeclaration(assembled, cutJoker).isValid()) {
+                    return assembled;
+                }
             }
-            List<CardGroup> groups = new ArrayList<>(chosen.size());
-            for (MeldCandidate m : chosen) {
-                groups.add(m.group());
-            }
-            return rules.validateDeclaration(groups, cutJoker).isValid();
         }
-        // Each remaining card needs >= 3 cards total, and we still need (3 - pureCount) pure melds
-        int neededPure = Math.max(0, 3 - pureCount);
-        if (Integer.bitCount(remainingMask) < neededPure * 3) {
-            return false;
+        if (pureCount + (purePool.size() - idx) < 3) {
+            return null;
         }
-
-        int low = Integer.numberOfTrailingZeros(remainingMask);
-        for (MeldCandidate cand : coveringBit[low]) {
-            if ((cand.mask() & remainingMask) != cand.mask()) {
+        for (int i = idx; i < purePool.size() && checksRemaining[0] > 0; i++) {
+            MeldCandidate cand = purePool.get(i);
+            if ((pureUsedMask & cand.mask()) != 0) {
                 continue;
             }
-            chosen.add(cand);
-            if (searchExactCover(
-                    coveringBit,
-                    remainingMask ^ cand.mask(),
-                    pureCount + (cand.type() == GroupType.PURE_SEQUENCE ? 1 : 0),
-                    chosen,
-                    rules,
-                    steps
-            )) {
+            chosenPures.add(cand);
+            List<CardGroup> found = searchDeclarationPures(
+                    purePool, i + 1, subMask, pureUsedMask | cand.mask(), pureCount + 1,
+                    chosenPures, secByBit, rules, checksRemaining);
+            if (found != null) {
+                return found;
+            }
+            chosenPures.remove(chosenPures.size() - 1);
+        }
+        return null;
+    }
+
+    private boolean searchSecondaryCover(
+            List<SecondaryTemplate>[] secByBit,
+            int remNaturals,
+            int remJokers,
+            List<SecondaryTemplate> chosenSec,
+            int[] stepBudget
+    ) {
+        if (stepBudget[0]-- <= 0) {
+            return false;
+        }
+        if (remNaturals == 0) {
+            // Leftover jokers can form an all-joker set (>=3) or be folded into existing impures/3-sets
+            return remJokers == 0 || remJokers >= 3 || !chosenSec.isEmpty();
+        }
+        int low = Integer.numberOfTrailingZeros(remNaturals);
+        for (SecondaryTemplate tmpl : secByBit[low]) {
+            if ((tmpl.naturalMask() & remNaturals) != tmpl.naturalMask() || tmpl.jokersNeeded() > remJokers) {
+                continue;
+            }
+            chosenSec.add(tmpl);
+            if (searchSecondaryCover(
+                    secByBit,
+                    remNaturals ^ tmpl.naturalMask(),
+                    remJokers - tmpl.jokersNeeded(),
+                    chosenSec,
+                    stepBudget)) {
                 return true;
             }
-            chosen.remove(chosen.size() - 1);
+            chosenSec.remove(chosenSec.size() - 1);
         }
         return false;
     }
 
-    private void findBestPureBases(List<MeldCandidate> purePool, List<int[]> outTopBases) {
+    private List<CardGroup> buildDeclarationGroups(
+            List<MeldCandidate> chosenPures,
+            List<SecondaryTemplate> chosenSec,
+            int remJokerMask
+    ) {
+        MaterializedSecondary realized = materializeSecondary(chosenSec, remJokerMask);
+        List<CardGroup> groups = new ArrayList<>(chosenPures.size() + realized.groups().size() + 1);
+        for (MeldCandidate p : chosenPures) {
+            groups.add(p.group());
+        }
+        groups.addAll(realized.groups());
+
+        int leftoverJokerMask = remJokerMask & ~realized.usedMask();
+        if (leftoverJokerMask != 0) {
+            List<CardInstance> extras = cardsInMask(leftoverJokerMask);
+            if (extras.size() >= 3) {
+                groups.add(CardGroup.of(extras));
+            } else {
+                // Fold 1-2 leftover jokers into an existing impure sequence or 3-card set if valid;
+                // rules.validateDeclaration also accepts absorbed dangling jokers cleanly.
+                groups.add(CardGroup.of(extras));
+            }
+        }
+        return groups;
+    }
+
+    private void findBestPureBases(List<MeldCandidate> purePool, int secNatUnionMask, List<int[]> outTopBases) {
         if (purePool.isEmpty()) {
             return;
         }
-        int[] bestScore = new int[] {-1};
-        int[] bestMask = new int[] {0};
-        int[] bestPure = new int[] {0};
+        int[] bestGreedyScore = new int[] {-1};
+        int[] bestGreedyMask = new int[] {0};
+        int[] bestGreedyPure = new int[] {0};
+        int[] bestPreserveScore = new int[] {Integer.MIN_VALUE};
+        int[] bestPreserveMask = new int[] {0};
+        int[] bestPreservePure = new int[] {0};
         int[] secondMask = new int[] {0};
         int[] secondPure = new int[] {0};
+        int[] secondScore = new int[] {-1};
         int[] nodes = new int[] {0};
 
-        dfsPure(purePool, 0, 0, 0, 0, nodes, bestScore, bestMask, bestPure, secondMask, secondPure);
-        if (bestMask[0] != 0) {
-            outTopBases.add(new int[] {bestMask[0], bestPure[0]});
+        dfsPure(purePool, 0, 0, 0, 0, secNatUnionMask, nodes,
+                bestGreedyScore, bestGreedyMask, bestGreedyPure,
+                bestPreserveScore, bestPreserveMask, bestPreservePure,
+                secondScore, secondMask, secondPure);
+        if (bestGreedyMask[0] != 0) {
+            outTopBases.add(new int[] {bestGreedyMask[0], bestGreedyPure[0]});
         }
-        if (secondMask[0] != 0 && secondMask[0] != bestMask[0]) {
+        if (bestPreserveMask[0] != 0 && bestPreserveMask[0] != bestGreedyMask[0]) {
+            outTopBases.add(new int[] {bestPreserveMask[0], bestPreservePure[0]});
+        }
+        if (secondMask[0] != 0 && secondMask[0] != bestGreedyMask[0] && secondMask[0] != bestPreserveMask[0]) {
             outTopBases.add(new int[] {secondMask[0], secondPure[0]});
         }
     }
@@ -290,26 +388,48 @@ final class TwentyOneCardBotSolver {
             int usedMask,
             int pureCount,
             int savedPts,
+            int secNatUnionMask,
             int[] nodes,
-            int[] bestScore,
-            int[] bestMask,
-            int[] bestPure,
+            int[] bestGreedyScore,
+            int[] bestGreedyMask,
+            int[] bestGreedyPure,
+            int[] bestPreserveScore,
+            int[] bestPreserveMask,
+            int[] bestPreservePure,
+            int[] secondScore,
             int[] secondMask,
             int[] secondPure
     ) {
         if (nodes[0]++ > MAX_PURE_DFS_NODES) {
             return;
         }
-        int score = Math.min(3, pureCount) * 1000 + Math.min(5, pureCount) * 50 + savedPts;
-        if (score > bestScore[0]) {
-            secondMask[0] = bestMask[0];
-            secondPure[0] = bestPure[0];
-            bestScore[0] = score;
-            bestMask[0] = usedMask;
-            bestPure[0] = pureCount;
-        } else if (usedMask != bestMask[0] && secondMask[0] == 0 && pureCount >= Math.max(1, bestPure[0] - 1)) {
+        int basePriority = Math.min(3, pureCount) * 1000 + Math.min(5, pureCount) * 50;
+        int greedyScore = basePriority + savedPts;
+        if (greedyScore > bestGreedyScore[0]) {
+            if (bestGreedyMask[0] != 0) {
+                secondScore[0] = bestGreedyScore[0];
+                secondMask[0] = bestGreedyMask[0];
+                secondPure[0] = bestGreedyPure[0];
+            }
+            bestGreedyScore[0] = greedyScore;
+            bestGreedyMask[0] = usedMask;
+            bestGreedyPure[0] = pureCount;
+        } else if (usedMask != bestGreedyMask[0] && greedyScore > secondScore[0]) {
+            secondScore[0] = greedyScore;
             secondMask[0] = usedMask;
             secondPure[0] = pureCount;
+        }
+
+        // Preserve cards that also participate in secondary sets/impures, while still extending free pure runs
+        int secConflictCost = 0;
+        for (int m = usedMask & secNatUnionMask; m != 0; m &= m - 1) {
+            secConflictCost += cardPoints[Integer.numberOfTrailingZeros(m)] * 4;
+        }
+        int preserveScore = basePriority - secConflictCost + savedPts;
+        if (usedMask != 0 && preserveScore > bestPreserveScore[0]) {
+            bestPreserveScore[0] = preserveScore;
+            bestPreserveMask[0] = usedMask;
+            bestPreservePure[0] = pureCount;
         }
 
         for (int i = idx; i < purePool.size(); i++) {
@@ -321,26 +441,59 @@ final class TwentyOneCardBotSolver {
                     usedMask | cand.mask(),
                     pureCount + 1,
                     savedPts + cand.totalPoints(),
+                    secNatUnionMask,
                     nodes,
-                    bestScore,
-                    bestMask,
-                    bestPure,
+                    bestGreedyScore,
+                    bestGreedyMask,
+                    bestGreedyPure,
+                    bestPreserveScore,
+                    bestPreserveMask,
+                    bestPreservePure,
+                    secondScore,
                     secondMask,
                     secondPure
             );
         }
     }
 
-    private record BestSecondary(int usedMask, int naturalPoints, List<MeldCandidate> picked) {}
+    private record BestSecondary(int naturalMask, int naturalPoints, List<SecondaryTemplate> picked) {}
 
-    private BestSecondary findBestSecondary(List<MeldCandidate> secPool, int remainingMask) {
-        if (secPool.isEmpty() || remainingMask == 0) {
+    private record MaterializedSecondary(int usedMask, List<CardGroup> groups) {}
+
+    private MaterializedSecondary materializeSecondary(List<SecondaryTemplate> picked, int remainingJokerMask) {
+        if (picked.isEmpty()) {
+            return new MaterializedSecondary(0, List.of());
+        }
+        List<CardGroup> groups = new ArrayList<>(picked.size());
+        int usedMask = 0;
+        int remJokers = remainingJokerMask;
+
+        for (SecondaryTemplate tmpl : picked) {
+            List<CardInstance> members = cardsInMask(tmpl.naturalMask());
+            usedMask |= tmpl.naturalMask();
+            for (int j = 0; j < tmpl.jokersNeeded() && remJokers != 0; j++) {
+                int jBit = Integer.lowestOneBit(remJokers);
+                remJokers ^= jBit;
+                usedMask |= jBit;
+                members.add(cards.get(Integer.numberOfTrailingZeros(jBit)));
+            }
+            groups.add(CardGroup.of(members));
+        }
+        return new MaterializedSecondary(usedMask, groups);
+    }
+
+    private BestSecondary findBestSecondary(
+            List<SecondaryTemplate> secPool,
+            int remainingNaturalMask,
+            int availableJokers
+    ) {
+        if (secPool.isEmpty() || (remainingNaturalMask == 0 && availableJokers < 3)) {
             return new BestSecondary(0, 0, List.of());
         }
-        List<MeldCandidate> filtered = new ArrayList<>();
-        for (MeldCandidate c : secPool) {
-            if ((c.mask() & ~remainingMask) == 0) {
-                filtered.add(c);
+        List<SecondaryTemplate> filtered = new ArrayList<>();
+        for (SecondaryTemplate t : secPool) {
+            if ((t.naturalMask() & ~remainingNaturalMask) == 0 && t.jokersNeeded() <= availableJokers) {
+                filtered.add(t);
             }
         }
         if (filtered.isEmpty()) {
@@ -348,54 +501,61 @@ final class TwentyOneCardBotSolver {
         }
 
         int[] bestScore = new int[] {0};
-        int[] bestUsed = new int[] {0};
+        int[] bestNatMask = new int[] {0};
         int[] bestPts = new int[] {0};
-        List<MeldCandidate> bestPicked = new ArrayList<>();
-        List<MeldCandidate> current = new ArrayList<>();
+        List<SecondaryTemplate> bestPicked = new ArrayList<>();
+        List<SecondaryTemplate> current = new ArrayList<>();
         int[] nodes = new int[] {0};
 
-        dfsSecondary(filtered, 0, 0, 0, 0, current, nodes, bestScore, bestUsed, bestPts, bestPicked);
-        return new BestSecondary(bestUsed[0], bestPts[0], bestPicked);
+        dfsSecondary(filtered, 0, 0, 0, 0, 0, availableJokers, current, nodes, bestScore, bestNatMask, bestPts, bestPicked);
+        return new BestSecondary(bestNatMask[0], bestPts[0], bestPicked);
     }
 
     private void dfsSecondary(
-            List<MeldCandidate> pool,
+            List<SecondaryTemplate> pool,
             int idx,
-            int usedMask,
+            int usedNaturals,
+            int usedJokers,
             int ptsSaved,
             int cardsUsed,
-            List<MeldCandidate> current,
+            int jokerBudget,
+            List<SecondaryTemplate> current,
             int[] nodes,
             int[] bestScore,
-            int[] bestUsed,
+            int[] bestNatMask,
             int[] bestPts,
-            List<MeldCandidate> bestPicked
+            List<SecondaryTemplate> bestPicked
     ) {
         if (nodes[0]++ > MAX_OTHER_DFS_NODES) {
             return;
         }
-        int score = ptsSaved * 4 + cardsUsed * 3;
+        // Prefer saving maximum natural points & cards while spending minimal jokers per meld
+        int score = ptsSaved * 8 + cardsUsed * 5 - usedJokers * 3;
         if (score > bestScore[0]) {
             bestScore[0] = score;
-            bestUsed[0] = usedMask;
+            bestNatMask[0] = usedNaturals;
             bestPts[0] = ptsSaved;
             bestPicked.clear();
             bestPicked.addAll(current);
         }
         for (int i = idx; i < pool.size(); i++) {
-            MeldCandidate cand = pool.get(i);
-            if ((usedMask & cand.mask()) != 0) continue;
-            current.add(cand);
+            SecondaryTemplate tmpl = pool.get(i);
+            if ((usedNaturals & tmpl.naturalMask()) != 0 || usedJokers + tmpl.jokersNeeded() > jokerBudget) {
+                continue;
+            }
+            current.add(tmpl);
             dfsSecondary(
                     pool,
                     i + 1,
-                    usedMask | cand.mask(),
-                    ptsSaved + cand.totalPoints(),
-                    cardsUsed + cand.cardCount(),
+                    usedNaturals | tmpl.naturalMask(),
+                    usedJokers + tmpl.jokersNeeded(),
+                    ptsSaved + tmpl.naturalPoints(),
+                    cardsUsed + tmpl.cardCount(),
+                    jokerBudget,
                     current,
                     nodes,
                     bestScore,
-                    bestUsed,
+                    bestNatMask,
                     bestPts,
                     bestPicked
             );
@@ -403,17 +563,17 @@ final class TwentyOneCardBotSolver {
         }
     }
 
-    private List<MeldCandidate> combineMelds(List<MeldCandidate> purePool, int pureUsedMask, List<MeldCandidate> sec) {
-        List<MeldCandidate> result = new ArrayList<>();
+    private List<CardGroup> combineMelds(List<MeldCandidate> purePool, int pureUsedMask, List<CardGroup> secGroups) {
+        List<CardGroup> result = new ArrayList<>();
         int covered = 0;
         for (MeldCandidate p : purePool) {
             if ((p.mask() & pureUsedMask) == p.mask() && (covered & p.mask()) == 0) {
-                result.add(p);
+                result.add(p.group());
                 covered |= p.mask();
                 if (covered == pureUsedMask) break;
             }
         }
-        result.addAll(sec);
+        result.addAll(secGroups);
         return result;
     }
 
@@ -425,16 +585,10 @@ final class TwentyOneCardBotSolver {
         return pts;
     }
 
-    private void buildCandidates(List<MeldCandidate> pureOut, List<MeldCandidate> secondaryOut) {
-        Set<Integer> seenMasks = new HashSet<>();
-        List<Integer> jokerIndices = new ArrayList<>();
+    private void buildCandidates(List<MeldCandidate> pureOut, List<SecondaryTemplate> secondaryOut) {
+        Set<Integer> seenPureMasks = new HashSet<>();
+        Set<Long> seenSecKeys = new HashSet<>();
         int n = cards.size();
-        for (int i = 0; i < n; i++) {
-            CardInstance c = cards.get(i);
-            if (c.isPrintedJoker() || c.getCard().isWildJoker(cutJoker)) {
-                jokerIndices.add(i);
-            }
-        }
 
         // 1. Tunnelas (3 identical suited cards or 3 printed jokers)
         Map<String, List<Integer>> identicalBuckets = new LinkedHashMap<>();
@@ -446,11 +600,11 @@ final class TwentyOneCardBotSolver {
         for (List<Integer> list : identicalBuckets.values()) {
             if (list.size() >= 3) {
                 int mask = (1 << list.get(0)) | (1 << list.get(1)) | (1 << list.get(2));
-                tryAddCandidate(mask, seenMasks, pureOut, secondaryOut);
+                tryAddPureCandidate(mask, seenPureMasks, pureOut);
             }
         }
 
-        // 2. Pure sequences & Impure sequences per suit
+        // 2. Pure sequences & Impure sequence templates per suit
         for (Suit suit : Suit.values()) {
             Map<Integer, List<Integer>> byOrder = new HashMap<>();
             List<Integer> naturalEntries = new ArrayList<>();
@@ -469,7 +623,7 @@ final class TwentyOneCardBotSolver {
                 }
             }
 
-            // Pure runs len 3..5
+            // Pure runs len 3..5 (can include a suit wild joker when natural in run)
             for (int start = 1; start <= 12; start++) {
                 for (int len = 3; len <= 5 && start + len - 1 <= 14; len++) {
                     List<List<Integer>> buckets = new ArrayList<>(len);
@@ -483,51 +637,51 @@ final class TwentyOneCardBotSolver {
                         buckets.add(b);
                     }
                     if (valid) {
-                        addRunCombos(buckets, 0, 0, seenMasks, pureOut, secondaryOut);
+                        addRunCombos(buckets, 0, 0, seenPureMasks, pureOut);
                     }
                 }
             }
 
-            // Impure runs with 1..2 jokers
+            // Impure sequence templates decoupled from specific joker indices
             if (!jokerIndices.isEmpty()) {
                 for (int a = 0; a < naturalEntries.size(); a++) {
                     int ia = naturalEntries.get(a);
-                    int ordA = cards.get(ia).getCard().rank().getOrder();
                     for (int b = a + 1; b < naturalEntries.size(); b++) {
                         int ib = naturalEntries.get(b);
-                        int ordB = cards.get(ib).getCard().rank().getOrder();
-                        int minOrd = Math.min(ordA, ordB);
-                        int maxOrd = Math.max(ordA, ordB);
-                        int spanLow = maxOrd - minOrd + 1;
-                        int highA = cards.get(ia).getCard().rank().getAceHighOrder();
-                        int highB = cards.get(ib).getCard().rank().getAceHighOrder();
-                        int spanHigh = Math.abs(highA - highB) + 1;
-                        int span = Math.min(spanLow, spanHigh);
+                        int span = minAceAwareSpan(cards.get(ia), cards.get(ib));
                         if (span < 2 || span > 5) continue;
                         int needJokers = Math.max(1, span - 2);
-                        if (needJokers <= jokerIndices.size() && needJokers <= 2) {
-                            int mask = (1 << ia) | (1 << ib);
-                            for (int j = 0; j < needJokers; j++) {
-                                mask |= (1 << jokerIndices.get(j));
+                        int mask2 = (1 << ia) | (1 << ib);
+                        tryAddSecondaryTemplate(mask2, needJokers, seenSecKeys, secondaryOut);
+                        if (span <= 3 && needJokers == 1 && jokerIndices.size() >= 2) {
+                            tryAddSecondaryTemplate(mask2, 2, seenSecKeys, secondaryOut);
+                        }
+                    }
+                }
+                // 3 naturals + 1 joker impure run (4-card)
+                for (int a = 0; a < naturalEntries.size(); a++) {
+                    int ia = naturalEntries.get(a);
+                    for (int b = a + 1; b < naturalEntries.size(); b++) {
+                        int ib = naturalEntries.get(b);
+                        if (cards.get(ia).getRank() == cards.get(ib).getRank()) continue;
+                        for (int c = b + 1; c < naturalEntries.size(); c++) {
+                            int ic = naturalEntries.get(c);
+                            if (minAceAwareSpan3(cards.get(ia), cards.get(ib), cards.get(ic)) <= 4) {
+                                int mask3 = (1 << ia) | (1 << ib) | (1 << ic);
+                                tryAddSecondaryTemplate(mask3, 1, seenSecKeys, secondaryOut);
                             }
-                            tryAddCandidate(mask, seenMasks, pureOut, secondaryOut);
                         }
                     }
                 }
                 if (jokerIndices.size() >= 2) {
-                    int jMask = (1 << jokerIndices.get(0)) | (1 << jokerIndices.get(1));
                     for (int ia : naturalEntries) {
-                        tryAddCandidate((1 << ia) | jMask, seenMasks, pureOut, secondaryOut);
+                        tryAddSecondaryTemplate(1 << ia, 2, seenSecKeys, secondaryOut);
                     }
                 }
             }
         }
-        if (jokerIndices.size() >= 3) {
-            tryAddCandidate((1 << jokerIndices.get(0)) | (1 << jokerIndices.get(1)) | (1 << jokerIndices.get(2)),
-                    seenMasks, pureOut, secondaryOut);
-        }
 
-        // 3. Sets (distinct suits of same rank + 0..2 jokers)
+        // 3. Sets (distinct suits of same rank + 0..2 jokers, including 3+1 and 1+2)
         Map<Rank, Map<Suit, Integer>> byRankSuit = new EnumMap<>(Rank.class);
         for (int i = 0; i < n; i++) {
             CardInstance c = cards.get(i);
@@ -540,14 +694,17 @@ final class TwentyOneCardBotSolver {
             int m = suitIdx.size();
             if (m >= 4) {
                 int mask4 = (1 << suitIdx.get(0)) | (1 << suitIdx.get(1)) | (1 << suitIdx.get(2)) | (1 << suitIdx.get(3));
-                tryAddCandidate(mask4, seenMasks, pureOut, secondaryOut);
+                tryAddSecondaryTemplate(mask4, 0, seenSecKeys, secondaryOut);
             }
             if (m >= 3) {
                 for (int a = 0; a < m; a++) {
                     for (int b = a + 1; b < m; b++) {
                         for (int c = b + 1; c < m; c++) {
                             int mask3 = (1 << suitIdx.get(a)) | (1 << suitIdx.get(b)) | (1 << suitIdx.get(c));
-                            tryAddCandidate(mask3, seenMasks, pureOut, secondaryOut);
+                            tryAddSecondaryTemplate(mask3, 0, seenSecKeys, secondaryOut);
+                            if (!jokerIndices.isEmpty()) {
+                                tryAddSecondaryTemplate(mask3, 1, seenSecKeys, secondaryOut);
+                            }
                         }
                     }
                 }
@@ -555,18 +712,49 @@ final class TwentyOneCardBotSolver {
             if (m >= 2 && !jokerIndices.isEmpty()) {
                 for (int a = 0; a < m; a++) {
                     for (int b = a + 1; b < m; b++) {
-                        int mask = (1 << suitIdx.get(a)) | (1 << suitIdx.get(b)) | (1 << jokerIndices.get(0));
-                        tryAddCandidate(mask, seenMasks, pureOut, secondaryOut);
+                        int mask2 = (1 << suitIdx.get(a)) | (1 << suitIdx.get(b));
+                        tryAddSecondaryTemplate(mask2, 1, seenSecKeys, secondaryOut);
                     }
                 }
             }
         }
 
-        Comparator<MeldCandidate> order = Comparator
-                .comparingInt(MeldCandidate::totalPoints).reversed()
-                .thenComparingInt(MeldCandidate::cardCount).reversed();
-        pureOut.sort(order);
-        secondaryOut.sort(order);
+        // All-joker secondary melds (for mixed/leftover jokers when >= 3 free jokers exist)
+        if (jokerIndices.size() >= 3) {
+            secondaryOut.add(new SecondaryTemplate(0, 3, GroupType.SET, 3, 0));
+        }
+        if (jokerIndices.size() >= 4) {
+            secondaryOut.add(new SecondaryTemplate(0, 4, GroupType.SET, 4, 0));
+        }
+
+        pureOut.sort((a, b) -> {
+            int cmp = Integer.compare(b.totalPoints(), a.totalPoints());
+            return cmp != 0 ? cmp : Integer.compare(b.cardCount(), a.cardCount());
+        });
+        secondaryOut.sort((a, b) -> {
+            int cmp = Integer.compare(b.naturalPoints(), a.naturalPoints());
+            if (cmp != 0) return cmp;
+            cmp = Integer.compare(b.cardCount(), a.cardCount());
+            return cmp != 0 ? cmp : Integer.compare(a.jokersNeeded(), b.jokersNeeded());
+        });
+    }
+
+    private static int minAceAwareSpan(CardInstance a, CardInstance b) {
+        int spanLow = Math.abs(a.getRank().getOrder() - b.getRank().getOrder()) + 1;
+        int spanHigh = Math.abs(a.getRank().getAceHighOrder() - b.getRank().getAceHighOrder()) + 1;
+        return Math.min(spanLow, spanHigh);
+    }
+
+    private static int minAceAwareSpan3(CardInstance a, CardInstance b, CardInstance c) {
+        int o1 = a.getRank().getOrder(), o2 = b.getRank().getOrder(), o3 = c.getRank().getOrder();
+        int lowSpan = (o1 != o2 && o1 != o3 && o2 != o3)
+                ? Math.max(o1, Math.max(o2, o3)) - Math.min(o1, Math.min(o2, o3)) + 1
+                : Integer.MAX_VALUE;
+        int h1 = a.getRank().getAceHighOrder(), h2 = b.getRank().getAceHighOrder(), h3 = c.getRank().getAceHighOrder();
+        int highSpan = (h1 != h2 && h1 != h3 && h2 != h3)
+                ? Math.max(h1, Math.max(h2, h3)) - Math.min(h1, Math.min(h2, h3)) + 1
+                : Integer.MAX_VALUE;
+        return Math.min(lowSpan, highSpan);
     }
 
     private void addRunCombos(
@@ -574,11 +762,10 @@ final class TwentyOneCardBotSolver {
             int pos,
             int mask,
             Set<Integer> seenMasks,
-            List<MeldCandidate> pureOut,
-            List<MeldCandidate> secondaryOut
+            List<MeldCandidate> pureOut
     ) {
         if (pos == buckets.size()) {
-            tryAddCandidate(mask, seenMasks, pureOut, secondaryOut);
+            tryAddPureCandidate(mask, seenMasks, pureOut);
             return;
         }
         List<Integer> opts = buckets.get(pos);
@@ -586,16 +773,15 @@ final class TwentyOneCardBotSolver {
         for (int i = 0; i < limit; i++) {
             int idx = opts.get(i);
             if ((mask & (1 << idx)) == 0) {
-                addRunCombos(buckets, pos + 1, mask | (1 << idx), seenMasks, pureOut, secondaryOut);
+                addRunCombos(buckets, pos + 1, mask | (1 << idx), seenMasks, pureOut);
             }
         }
     }
 
-    private void tryAddCandidate(
+    private void tryAddPureCandidate(
             int mask,
             Set<Integer> seenMasks,
-            List<MeldCandidate> pureOut,
-            List<MeldCandidate> secondaryOut
+            List<MeldCandidate> pureOut
     ) {
         if (!seenMasks.add(mask)) {
             return;
@@ -603,15 +789,32 @@ final class TwentyOneCardBotSolver {
         List<CardInstance> members = cardsInMask(mask);
         CardGroup group = CardGroup.of(members);
         GroupType type = TwentyOneCardRummyRules.classifyGroup(group, cutJoker);
-        if (type == GroupType.INVALID) {
+        if (type == GroupType.PURE_SEQUENCE) {
+            pureOut.add(new MeldCandidate(mask, type, members.size(), sumMaskPoints(mask), group));
+        }
+    }
+
+    private void tryAddSecondaryTemplate(
+            int naturalMask,
+            int jokersNeeded,
+            Set<Long> seenKeys,
+            List<SecondaryTemplate> secondaryOut
+    ) {
+        if (jokersNeeded < 0 || jokersNeeded > jokerIndices.size()) {
             return;
         }
-        int pts = sumMaskPoints(mask);
-        MeldCandidate cand = new MeldCandidate(mask, type, members.size(), pts, group);
-        if (type == GroupType.PURE_SEQUENCE) {
-            pureOut.add(cand);
-        } else {
-            secondaryOut.add(cand);
+        long key = (((long) naturalMask) << 4) | (jokersNeeded & 0xF);
+        if (!seenKeys.add(key)) {
+            return;
+        }
+        List<CardInstance> members = cardsInMask(naturalMask);
+        int naturalPts = sumMaskPoints(naturalMask);
+        for (int j = 0; j < jokersNeeded; j++) {
+            members.add(cards.get(jokerIndices.get(j)));
+        }
+        GroupType type = TwentyOneCardRummyRules.classifyGroup(CardGroup.of(members), cutJoker);
+        if (type == GroupType.IMPURE_SEQUENCE || type == GroupType.SET) {
+            secondaryOut.add(new SecondaryTemplate(naturalMask, jokersNeeded, type, members.size(), naturalPts));
         }
     }
 }

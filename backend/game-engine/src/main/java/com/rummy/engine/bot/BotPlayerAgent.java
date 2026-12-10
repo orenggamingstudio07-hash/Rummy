@@ -214,10 +214,10 @@ public final class BotPlayerAgent implements PlayerAgent {
                 int deckCount = rules != null ? rules.getDeckCount() : 2;
 
                 if (!blunder) {
-                    // 1. Instant win declaration check
+                    // 1. Instant win declaration check (never finish using the open card we just picked)
                     List<CardInstance> potentialHand = new ArrayList<>(view.hand());
                     potentialHand.add(topDiscard);
-                    if (HandEvaluator.findWinningDeclaration(potentialHand, cutCard, rules).isPresent()) {
+                    if (HandEvaluator.findWinningDeclaration(potentialHand, cutCard, rules, topDiscard.getInstanceId()).isPresent()) {
                         return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
                     }
 
@@ -226,23 +226,30 @@ public final class BotPlayerAgent implements PlayerAgent {
                         return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
                     }
 
-                    // 3. Variants requiring 3 pure sequences (21-Card): only pick non-pure open cards once 3 pures exist
+                    // 3. Variants requiring 3 pure sequences (21-Card) vs standard 13-card variants
                     int requiredPure = rules != null ? rules.getRequiredPureSequences() : 1;
+                    String nextPlayerId = findNextActiveOpponentId(view);
+                    boolean denialCandidate = difficulty == BotDifficulty.HARD
+                            && nextPlayerId != null
+                            && opponentPicksByPlayer.getOrDefault(nextPlayerId, Set.of()).size() >= 2
+                            && BotInference.heatmapDanger(topDiscard, opponentPicksByPlayer, nextPlayerId) >= 80;
+                    boolean mitigationUrgent = difficulty == BotDifficulty.HARD
+                            && isScoreMitigationUrgent(view, cutCard);
+
                     if (requiredPure >= 3) {
                         int pureCount = HandEvaluator.countPureSequences(view.hand(), cutCard);
-                        if (pureCount >= requiredPure && takingOpenCardPays21(potentialHand, cutCard)) {
+                        int openPts = topDiscard.getCard().points(cutCard);
+                        boolean allowDenialAtTwoPures = denialCandidate && pureCount >= requiredPure - 1 && openPts <= 5;
+                        if ((pureCount >= requiredPure || allowDenialAtTwoPures)
+                                && takingOpenCardPays21(potentialHand, topDiscard, cutCard, denialCandidate, mitigationUrgent)) {
                             return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
                         }
                     } else {
                         boolean hasPure = HandEvaluator.hasPureSequence(view.hand(), cutCard);
-                        String nextPlayerId = findNextActiveOpponentId(view);
-                        boolean denialCandidate = difficulty == BotDifficulty.HARD
-                                && nextPlayerId != null
-                                && opponentPicksByPlayer.getOrDefault(nextPlayerId, Set.of()).size() >= 2
-                                && BotInference.heatmapDanger(topDiscard, opponentPicksByPlayer, nextPlayerId) >= 80;
-                        boolean mitigationUrgent = difficulty == BotDifficulty.HARD
-                                && isScoreMitigationUrgent(view, cutCard);
-                        if (takingOpenCardPays(potentialHand, topDiscard, cutCard, hasPure, denialCandidate, mitigationUrgent)) {
+                        boolean rushKnockout = difficulty == BotDifficulty.HARD
+                                && hasComfortablePoolKnockoutWindow(view, rules);
+                        if (takingOpenCardPays(potentialHand, topDiscard, cutCard, hasPure, denialCandidate, mitigationUrgent,
+                                rushKnockout)) {
                             return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
                         }
                     }
@@ -255,7 +262,7 @@ public final class BotPlayerAgent implements PlayerAgent {
 
     /**
      * Evaluates whether picking the open card improves the hand via meld completion, 2nd sequence/1-away step,
-     * opponent-blocking denial pickup, or score-mitigation deadwood dumping under late-game show threat.
+     * opponent-blocking denial pickup, Pool knockout rush, or deadwood trimming under late-game show threat.
      */
     private boolean takingOpenCardPays(
             List<CardInstance> handWithOpenCard,
@@ -263,7 +270,8 @@ public final class BotPlayerAgent implements PlayerAgent {
             Card cutCard,
             boolean hasPure,
             boolean denialCandidate,
-            boolean mitigationUrgent
+            boolean mitigationUrgent,
+            boolean rushKnockout
     ) {
         int openIndex = handWithOpenCard.size() - 1;
         if (!HandSolver.fits(handWithOpenCard)) {
@@ -299,6 +307,9 @@ public final class BotPlayerAgent implements PlayerAgent {
             if (bestAfter.unmeldedCount() <= 2 && gain >= OPEN_CARD_ONE_AWAY_GAIN) {
                 return true;
             }
+            if (rushKnockout && bestAfter.unmeldedCount() <= 3 && gain >= 4) {
+                return true;
+            }
         }
         if (denialCandidate && gain >= 2) {
             return true;
@@ -312,21 +323,35 @@ public final class BotPlayerAgent implements PlayerAgent {
         return gain >= requiredGain;
     }
 
-    private boolean takingOpenCardPays21(List<CardInstance> handWithOpenCard, Card cutCard) {
+    private boolean takingOpenCardPays21(
+            List<CardInstance> handWithOpenCard,
+            CardInstance openCard,
+            Card cutCard,
+            boolean denialCandidate,
+            boolean mitigationUrgent
+    ) {
         int openIndex = handWithOpenCard.size() - 1;
         TwentyOneCardBotSolver solver21 = new TwentyOneCardBotSolver(handWithOpenCard, cutCard);
         TwentyOneCardBotSolver.Evaluation now = solver21.evaluate(solver21.without(openIndex));
+        TwentyOneCardBotSolver.Evaluation baseline = solver21.evaluate(solver21.fullMask());
         int bestCost = Integer.MAX_VALUE;
         int bestUnmelded = Integer.MAX_VALUE;
         for (int i = 0; i < handWithOpenCard.size(); i++) {
             if (i == openIndex) continue;
-            TwentyOneCardBotSolver.Evaluation cand = solver21.evaluateWithout(i, now);
+            TwentyOneCardBotSolver.Evaluation cand = solver21.evaluateWithout(i, baseline);
             if (cand.cost() < bestCost || (cand.cost() == bestCost && cand.unmeldedCount() < bestUnmelded)) {
                 bestCost = cand.cost();
                 bestUnmelded = cand.unmeldedCount();
             }
         }
         int gain = now.cost() - bestCost;
+        int openPts = openCard.getCard().points(cutCard);
+        if (denialCandidate && gain >= 2) {
+            return true;
+        }
+        if (mitigationUrgent && openPts <= 5 && gain >= 5) {
+            return true;
+        }
         return gain >= OPEN_CARD_MIN_GAIN || (bestUnmelded <= 2 && gain >= OPEN_CARD_ONE_AWAY_GAIN);
     }
 
@@ -454,7 +479,8 @@ public final class BotPlayerAgent implements PlayerAgent {
 
     /**
      * Picks the strongest discard in 21-Card Rummy using {@link TwentyOneCardBotSolver}
-     * (prioritizing 3 pure sequences / Tunnelas first and keeping Tunnela pairs).
+     * (prioritizing 3 pure sequences / Tunnelas first, keeping Tunnela pairs, and applying
+     * 3-deck 1-draw expectation rollout and dead 1-away trap avoidance).
      */
     private CardInstance chooseDiscard21(
             PlayerGameView view,
@@ -468,6 +494,9 @@ public final class BotPlayerAgent implements PlayerAgent {
         TwentyOneCardBotSolver solver21 = new TwentyOneCardBotSolver(hand, cutCard);
         TwentyOneCardBotSolver.Evaluation baseline = solver21.evaluate(solver21.fullMask());
         RiskProfile risk = computeRiskProfile(view, rules, cutCard);
+        int printedPerDeck = rules != null ? rules.getPrintedJokersPerDeck() : 2;
+        BotInference.UnseenDeck unseenDeck = BotInference.UnseenDeck.from(
+                hand, view.discardHistory(), cutCard, deckCount, printedPerDeck);
 
         CardInstance best = null;
         double bestCost = Double.MAX_VALUE;
@@ -477,17 +506,24 @@ public final class BotPlayerAgent implements PlayerAgent {
                 continue;
             }
             TwentyOneCardBotSolver.Evaluation eval = solver21.evaluateWithout(i, baseline);
-            List<CardInstance> connectorPool = new ArrayList<>(eval.unmeldedCount() + 1);
-            connectorPool.addAll(solver21.cardsInMask(eval.freeMask()));
+            List<CardInstance> freeOnly = solver21.cardsInMask(eval.freeMask());
+            List<CardInstance> connectorPool = new ArrayList<>(freeOnly.size() + 1);
+            connectorPool.addAll(freeOnly);
             connectorPool.add(c);
 
             int connScore = HandEvaluator.calculateConnectorScore(
                     c, connectorPool, hand, cutCard, view.discardHistory(), deckCount, true);
-            double oneAwayBonus = (eval.pureCount() >= 3 && eval.unmeldedCount() <= 2) ? -14.0 : 0.0;
+            if (eval.pureCount() < 3 && connScore >= 10) {
+                connScore += 8;
+            }
+            double rolloutBonus = difficulty == BotDifficulty.HARD
+                    ? BotInference.oneDrawExpectationBonus21(eval, freeOnly, unseenDeck, cutCard)
+                    : 0.0;
+            double oneAwayBonus = (eval.pureCount() >= 3 && eval.unmeldedCount() <= 2 && rolloutBonus <= 0.0) ? -14.0 : 0.0;
             double dangerAdj = dangerAdjustment(c, nextPlayerId, risk.dangerWeight);
             double extraHighCardShed = risk.extraPointsWeight * c.getCard().points(cutCard);
 
-            double totalCost = eval.cost() + connScore + dangerAdj + oneAwayBonus - extraHighCardShed;
+            double totalCost = eval.cost() + connScore + dangerAdj + oneAwayBonus + rolloutBonus - extraHighCardShed;
             if (totalCost < bestCost) {
                 bestCost = totalCost;
                 best = c;
@@ -504,39 +540,51 @@ public final class BotPlayerAgent implements PlayerAgent {
 
         int limit = view.eliminationThreshold();
         int score = view.viewerCumulativeScore();
+        boolean opponentWarmingUp = opponentPicksByPlayer.values().stream().anyMatch(s -> s.size() >= 2);
+        boolean lateLowDiscard = BotInference.hasLateLowDiscardSignal(opponentDiscardsByPlayer, botTurnCountInDeal, cutCard);
+
         if (difficulty == BotDifficulty.HARD && limit > 0) {
-            if (score >= limit * 0.70 || (limit - score) <= 35) {
-                dangerWeight = 0.15;
-                extraPointsWeight = 0.45;
+            int remaining = limit - score;
+            int maxLoss = rules != null ? rules.getMaximumPenalty() : 80;
+            if (remaining <= 35 || score >= limit * 0.70) {
+                dangerWeight = 0.14;
+                extraPointsWeight = 0.48;
+            } else if (remaining <= maxLoss && (remaining <= 60 || botTurnCountInDeal >= 4 || opponentWarmingUp)) {
+                // Within single-hand elimination range in Pool 101/201: shed isolated high deadwood early
+                dangerWeight = 0.24;
+                extraPointsWeight = 0.28;
             } else if (score <= limit * 0.25) {
                 dangerWeight = 0.42;
             }
-            if (isAnyActiveOpponentInPoolBustZone(view) && (limit - score) >= 40) {
+            if (isAnyActiveOpponentInPoolBustZone(view) && remaining >= 40) {
                 extraPointsWeight = Math.max(extraPointsWeight, 0.25);
             }
         }
 
-        // Deals Rummy final-round chip-lead pressure awareness
-        if (difficulty == BotDifficulty.HARD && rules != null && rules.isDealsGame()
-                && view.totalDeals() > 1 && view.dealNumber() >= view.totalDeals()) {
-            long lead = dealsChipLead(view);
-            if (lead < 0) {
-                dangerWeight = Math.min(dangerWeight, 0.18);
-                extraPointsWeight = Math.max(extraPointsWeight, 0.25);
-            } else if (lead > 20) {
-                dangerWeight = Math.max(dangerWeight, 0.50);
-            }
+        // Show-proximity / heads-up no-drop / late-game / deck-exhaustion urgency
+        if (!view.manualDropAllowed() && (botTurnCountInDeal >= 5 || opponentWarmingUp)) {
+            extraPointsWeight = Math.max(extraPointsWeight, 0.18);
         }
-
-        // Show-proximity / late-game / deck-exhaustion urgency
-        boolean opponentWarmingUp = opponentPicksByPlayer.values().stream().anyMatch(s -> s.size() >= 2);
-        boolean lateLowDiscard = BotInference.hasLateLowDiscardSignal(opponentDiscardsByPlayer, botTurnCountInDeal, cutCard);
         if (botTurnCountInDeal >= 6 || opponentWarmingUp || lateLowDiscard) {
             dangerWeight += 0.14;
             extraPointsWeight = Math.max(extraPointsWeight, lateLowDiscard ? 0.30 : 0.22);
         }
         if (view.closedDeckRemaining() > 0 && view.closedDeckRemaining() <= 8) {
             extraPointsWeight += 0.12;
+        }
+
+        // Deals Rummy final-round chip-lead pressure awareness (never sabotage melds or lower guard against leader)
+        if (difficulty == BotDifficulty.HARD && shouldHoldInDeals(view, rules)) {
+            long lead = dealsChipLead(view);
+            if (lead < 0) {
+                // Keep tight defense so leader cannot close cheaply, and never dump high connectors just to save losing points
+                dangerWeight = Math.max(dangerWeight, 0.35);
+                extraPointsWeight = 0.0;
+            } else if (lead > 0) {
+                // Gentle safety bias: guard danger moderately and trim unmelded bricks without breaking winning hands
+                dangerWeight = Math.max(dangerWeight, lead > 20 ? 0.38 : 0.34);
+                extraPointsWeight = Math.max(extraPointsWeight, lead <= 60 ? 0.25 : 0.16);
+            }
         }
         return new RiskProfile(dangerWeight, extraPointsWeight);
     }
@@ -546,8 +594,19 @@ public final class BotPlayerAgent implements PlayerAgent {
         boolean lateLowDiscard = BotInference.hasLateLowDiscardSignal(opponentDiscardsByPlayer, botTurnCountInDeal, cutCard);
         boolean closeToRecycle = view.closedDeckRemaining() > 0 && view.closedDeckRemaining() <= 8;
         int limit = view.eliminationThreshold();
-        boolean tightPoolBuffer = limit > 0 && (limit - view.viewerCumulativeScore()) <= 35;
+        int remaining = limit - view.viewerCumulativeScore();
+        boolean tightPoolBuffer = limit > 0 && (remaining <= 45 || (remaining <= 65 && botTurnCountInDeal >= 4));
         return heavyOpenPicks || lateLowDiscard || closeToRecycle || tightPoolBuffer;
+    }
+
+    private boolean hasComfortablePoolKnockoutWindow(PlayerGameView view, RummyRules rules) {
+        int limit = view.eliminationThreshold();
+        if (limit <= 0) {
+            return false;
+        }
+        int myRemaining = limit - view.viewerCumulativeScore();
+        int middlePenalty = rules != null ? rules.getMiddleDropPenalty() : 40;
+        return myRemaining >= middlePenalty && isAnyActiveOpponentInPoolBustZone(view);
     }
 
     private static long dealsChipLead(PlayerGameView view) {

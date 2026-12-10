@@ -1107,8 +1107,7 @@ public final class TableActor {
 
         refreshBotsOnlyWindDown();
 
-        PlayerGameView botViewForThink = PlayerGameView.from(state, activePlayerId,
-                rules.getEliminationThreshold(), List.of(), null, null);
+        PlayerGameView botViewForThink = botViewFor(activePlayerId);
         long thinkMillis = bot.getThinkTimeMillis(botViewForThink, rules, state.getPlayers().size());
         log.info("[TableActor:{}] Bot {} thinking for {}ms before acting ({})", tableId, activePlayerId, thinkMillis, turn.getPhase());
 
@@ -1163,14 +1162,30 @@ public final class TableActor {
                     }
                 }
 
-                PlayerGameView botView = PlayerGameView.from(state, activePlayerId);
-                
+                PlayerGameView botView = botViewFor(activePlayerId);
+
                 vThreadExecutor.submit(() -> {
                     GameCommand botAction = bot.decideAction(botView, rules);
                     processCommand(botAction, "BOT_ACTION_" + UUID.randomUUID());
                 });
             }
         }, thinkMillis, TimeUnit.MILLISECONDS);
+    }
+
+    PlayerGameView botViewFor(String playerId) {
+        return PlayerGameView.from(
+                state,
+                playerId,
+                rules.getEliminationThreshold(),
+                dealHistory,
+                null,
+                tournamentWinnerId,
+                stakeTier,
+                List.of(),
+                effectiveTotalDeals,
+                stakeTier,
+                PlayerGameView.TableExtras.NONE
+        );
     }
 
     private void refreshBotsOnlyWindDown() {
@@ -1988,7 +2003,7 @@ public final class TableActor {
                 if (bot == null) {
                     break;
                 }
-                PlayerGameView botView = PlayerGameView.from(state, bot.getPlayerId());
+                PlayerGameView botView = botViewFor(bot.getPlayerId());
                 GameCommand botAction = bot.decideAction(botView, rules);
                 EngineResult res = processCommand(botAction, "BOT_FAST_" + (reqId != null ? reqId : "AUTO"));
                 if (!res.isSuccess()) {

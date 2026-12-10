@@ -1,5 +1,6 @@
 package com.rummy.engine.bot;
 
+import com.rummy.engine.GameEngine;
 import com.rummy.engine.command.*;
 import com.rummy.engine.model.*;
 import com.rummy.engine.rules.DealsRummyRules;
@@ -745,5 +746,217 @@ class BotPlayerAgentTest {
         // At turn 8 against safe opponent (20 pts), bot takes middle drop; against bust-zone opponent (80 >= 76), bot holds and draws!
         assertThat(safeCmd).isInstanceOf(DropCommand.class);
         assertThat(pressureCmd).isInstanceOf(DrawCommand.class);
+    }
+
+    @Test
+    @DisplayName("Two-arg PlayerGameView.from resolves Pool 101 limit and Deals totalDeals automatically")
+    void testTwoArgViewDerivesPoolAndDealsContext() {
+        GameEngine engine = new GameEngine(() -> 0L, 0);
+        Instant now = Instant.now();
+
+        Pool101Rules poolRules = new Pool101Rules();
+        GameState poolState = new GameState("G_POOL_VIEW", "T_PV", "POOL_101", "1.0.0", List.of(), Deck.createStandard13CardDeck());
+        engine.process(poolState, new JoinCommand("j1", "G_POOL_VIEW", "P1", "Bot", 0, true, now), poolRules);
+        engine.process(poolState, new JoinCommand("j2", "G_POOL_VIEW", "P2", "Human", 1, false, now), poolRules);
+        engine.process(poolState, new ReadyCommand("r1", "G_POOL_VIEW", "P1", now), poolRules);
+        engine.process(poolState, new ReadyCommand("r2", "G_POOL_VIEW", "P2", now), poolRules);
+        engine.process(poolState, new StartGameCommand("s1", "G_POOL_VIEW", "P1", now), poolRules);
+
+        PlayerGameView poolView = PlayerGameView.from(poolState, "P1");
+        assertThat(poolView.eliminationThreshold()).isEqualTo(101);
+        assertThat(poolView.totalDeals()).isEqualTo(1);
+
+        DealsRummyRules dealsRules = new DealsRummyRules("DEALS_2", 2);
+        GameState dealsState = new GameState("G_DEALS_VIEW", "T_DV", "DEALS_2", "1.0.0", List.of(), Deck.createStandard13CardDeck());
+        engine.process(dealsState, new JoinCommand("j3", "G_DEALS_VIEW", "P1", "Bot", 0, true, now), dealsRules);
+        engine.process(dealsState, new JoinCommand("j4", "G_DEALS_VIEW", "P2", "Human", 1, false, now), dealsRules);
+        engine.process(dealsState, new ReadyCommand("r3", "G_DEALS_VIEW", "P1", now), dealsRules);
+        engine.process(dealsState, new ReadyCommand("r4", "G_DEALS_VIEW", "P2", now), dealsRules);
+        engine.process(dealsState, new StartGameCommand("s2", "G_DEALS_VIEW", "P1", now), dealsRules);
+
+        PlayerGameView dealsView = PlayerGameView.from(dealsState, "P1");
+        assertThat(dealsView.totalDeals()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Deals final deal commits to meld when trailing and sheds high deadwood when leading; Pool sheds inside 80-pt knockout buffer")
+    void testDealsLeadTrailAndPoolBufferDiscardStrategy() {
+        // 11 melded cards (1 pure [2♠..5♠] + 2 sets [8♣,8♦,8♠] + [9♣,9♦,9♥,9♠]) -> hasTwoSequences=false (not 1-away)
+        // Plus 3 free cards {K♠(10), K♣(10), 3♦(3)}: sheds K♠ when leading in Deals or inside Pool 80-pt buffer, keeps pair when trailing in Deals
+        List<CardInstance> hand14 = List.of(
+                card(Suit.SPADES, Rank.TWO, "p1_1"),
+                card(Suit.SPADES, Rank.THREE, "p1_2"),
+                card(Suit.SPADES, Rank.FOUR, "p1_3"),
+                card(Suit.SPADES, Rank.FIVE, "p1_4"),
+                card(Suit.CLUBS, Rank.EIGHT, "s1_1"),
+                card(Suit.DIAMONDS, Rank.EIGHT, "s1_2"),
+                card(Suit.SPADES, Rank.EIGHT, "s1_3"),
+                card(Suit.CLUBS, Rank.NINE, "s2_1"),
+                card(Suit.DIAMONDS, Rank.NINE, "s2_2"),
+                card(Suit.HEARTS, Rank.NINE, "s2_3"),
+                card(Suit.SPADES, Rank.NINE, "s2_4"),
+                card(Suit.SPADES, Rank.KING, "KS_HIGH"),
+                card(Suit.CLUBS, Rank.KING, "KC_PAIR"),
+                card(Suit.DIAMONDS, Rank.THREE, "3D_LOW")
+        );
+        // Mark 1 copy each of K♥ and K♦ as seen so keeping (K♠,K♣) leaves 2 live King outs
+        List<CardInstance> seenHistory = List.of(
+                card(Suit.HEARTS, Rank.KING, "KH_SEEN"),
+                card(Suit.DIAMONDS, Rank.KING, "KD_SEEN")
+        );
+
+        DealsRummyRules deals2 = new DealsRummyRules("DEALS_2", 2);
+        List<PlayerGameView.OpponentView> leadOpp = List.of(
+                new PlayerGameView.OpponentView("OPP", "Opp", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 120L, null)
+        );
+        List<PlayerGameView.OpponentView> trailOpp = List.of(
+                new PlayerGameView.OpponentView("OPP", "Opp", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 220L, null)
+        );
+
+        // Leading Deals final deal (160 vs 120 = +40): trim KS_HIGH (10 pts) to keep deadwood strictly under safe lead/2
+        BotPlayerAgent leadingBot = new BotPlayerAgent("BOT_1", "Computer", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView leadingView = new PlayerGameView(
+                "T1", "G_DEALS", "BOT_1", GameStatus.IN_PROGRESS, 4L,
+                hand14, leadOpp, null, null, 60,
+                "BOT_1", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, seenHistory, 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "DEALS_2", 2, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 2, 160L, true, null, false
+        );
+        GameCommand leadCmd = leadingBot.decideAction(leadingView, deals2);
+        assertThat(leadCmd).isInstanceOf(DiscardCommand.class);
+        assertThat(((DiscardCommand) leadCmd).cardInstanceId()).isEqualTo("KS_HIGH");
+
+        // Trailing Deals final deal (100 vs 220 = -120): keep K♠+K♣ pair and discard 3D_LOW to maximize meld/declaration speed
+        BotPlayerAgent trailingBot = new BotPlayerAgent("BOT_1", "Computer", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView trailingView = new PlayerGameView(
+                "T1", "G_DEALS", "BOT_1", GameStatus.IN_PROGRESS, 4L,
+                hand14, trailOpp, null, null, 60,
+                "BOT_1", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, seenHistory, 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "DEALS_2", 2, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 2, 100L, true, null, false
+        );
+        GameCommand trailCmd = trailingBot.decideAction(trailingView, deals2);
+        assertThat(trailCmd).isInstanceOf(DiscardCommand.class);
+        assertThat(((DiscardCommand) trailCmd).cardInstanceId()).isEqualTo("3D_LOW");
+
+        // Pool 101 at 50 pts (remaining = 51 <= 60, inside single-show elimination buffer): sheds KS_HIGH early
+        Pool101Rules pool101 = new Pool101Rules();
+        BotPlayerAgent poolBot = new BotPlayerAgent("BOT_1", "Computer", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView poolBufferView = new PlayerGameView(
+                "T1", "G_POOL", "BOT_1", GameStatus.IN_PROGRESS, 4L,
+                hand14, List.of(), null, null, 60,
+                "BOT_1", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, seenHistory, 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "POOL_101", 2, 101, 50, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+        GameCommand poolCmd = poolBot.decideAction(poolBufferView, pool101);
+        assertThat(poolCmd).isInstanceOf(DiscardCommand.class);
+        assertThat(((DiscardCommand) poolCmd).cardInstanceId()).isEqualTo("KS_HIGH");
+    }
+
+    @Test
+    @DisplayName("21-Card HARD bot blocks hot downstream opponents via denial draw and avoids dead 1-away traps")
+    void testTwentyOneCardDenialDrawAndLiveRollout() {
+        var r21 = new com.rummy.engine.rules.TwentyOneCardRummyRules();
+
+        // 1. Hand with 3 pure sequences + 2 sets (15 melded) + 6 unmelded {2♣(d1), 2♣(d2), 2♦, 3♥(d1), 3♥(d2), 3♦}:
+        // Picking 2♠ forms {2♠,2♣,2♦} leaving {2♣,3♥,3♥} (unmeldedCount = 3 > 2) and gain = 7 (< OPEN_CARD_MIN_GAIN = 8).
+        // Without downstream opponent pressure, bot refuses open 2♠; WITH Opp hot on 3♠/4♠, bot picks 2♠ to deny!
+        List<CardInstance> hand21 = List.of(
+                card(Suit.HEARTS, Rank.SEVEN, "p1_1"),
+                card(Suit.HEARTS, Rank.EIGHT, "p1_2"),
+                card(Suit.HEARTS, Rank.NINE, "p1_3"),
+                card(Suit.CLUBS, Rank.FIVE, "p2_1"),
+                card(Suit.CLUBS, Rank.SIX, "p2_2"),
+                card(Suit.CLUBS, Rank.SEVEN, "p2_3"),
+                card(Suit.DIAMONDS, Rank.SEVEN, "p3_1"),
+                card(Suit.DIAMONDS, Rank.EIGHT, "p3_2"),
+                card(Suit.DIAMONDS, Rank.NINE, "p3_3"),
+                card(Suit.SPADES, Rank.KING, "s1_1"),
+                card(Suit.HEARTS, Rank.KING, "s1_2"),
+                card(Suit.DIAMONDS, Rank.KING, "s1_3"),
+                card(Suit.SPADES, Rank.TEN, "s2_1"),
+                card(Suit.HEARTS, Rank.TEN, "s2_2"),
+                card(Suit.DIAMONDS, Rank.TEN, "s2_3"),
+                new CardInstance("u_2c1", Card.of(Suit.CLUBS, Rank.TWO), 1),
+                new CardInstance("u_2c2", Card.of(Suit.CLUBS, Rank.TWO), 2),
+                new CardInstance("u_2d1", Card.of(Suit.DIAMONDS, Rank.TWO), 1),
+                new CardInstance("u_3h1", Card.of(Suit.HEARTS, Rank.THREE), 1),
+                new CardInstance("u_3h2", Card.of(Suit.HEARTS, Rank.THREE), 2),
+                new CardInstance("u_3d1", Card.of(Suit.DIAMONDS, Rank.THREE), 1)
+        );
+        PlayerGameView denyView = new PlayerGameView(
+                "T21", "G21", "BOT_1", GameStatus.IN_PROGRESS, 5L,
+                hand21,
+                List.of(new PlayerGameView.OpponentView("OPP_NEXT", "Opp", 1, PlayerStatus.ACTIVE, 21, 0, 0, false, false, List.of(), 0L, null)),
+                card(Suit.SPADES, Rank.TWO, "TOP_2S"),
+                null, 90,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "RUMMY_21", 1, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+        BotPlayerAgent calmBot = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        GameCommand calmDraw = calmBot.decideAction(denyView, r21);
+        assertThat(calmDraw).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) calmDraw).source()).isEqualTo(DrawSource.CLOSED_DECK);
+
+        BotPlayerAgent denyBot = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        denyBot.recordOpponentPick("OPP_NEXT", Card.of(Suit.SPADES, Rank.THREE));
+        denyBot.recordOpponentPick("OPP_NEXT", Card.of(Suit.SPADES, Rank.FOUR));
+        GameCommand denyDraw = denyBot.decideAction(denyView, r21);
+        assertThat(denyDraw).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) denyDraw).source()).isEqualTo(DrawSource.DISCARD_PILE);
+
+        // 2. Dead 1-away trap test: 19 melded + {2♠, 3♠, 3♥} = 22 cards.
+        // Without rollout, keeping {2♠, 3♠} (5 pts) beats {3♠, 3♥} (6 pts); with A♠ & 4♠ all dead in discardHistory,
+        // {2♠, 3♠} has 0 outs (+8 dead trap), whereas {3♠, 3♥} has live 3♣/3♦ set outs, so HARD discards 2S_DEAD!
+        List<CardInstance> hand22Trap = List.of(
+                card(Suit.HEARTS, Rank.TWO, "p1_1"),
+                card(Suit.HEARTS, Rank.THREE, "p1_2"),
+                card(Suit.HEARTS, Rank.FOUR, "p1_3"),
+                card(Suit.HEARTS, Rank.FIVE, "p1_4"), // 4-card pure -> 19 melded total!
+                card(Suit.CLUBS, Rank.SIX, "p2_1"),
+                card(Suit.CLUBS, Rank.SEVEN, "p2_2"),
+                card(Suit.CLUBS, Rank.EIGHT, "p2_3"),
+                card(Suit.DIAMONDS, Rank.SEVEN, "p3_1"),
+                card(Suit.DIAMONDS, Rank.EIGHT, "p3_2"),
+                card(Suit.DIAMONDS, Rank.NINE, "p3_3"),
+                card(Suit.SPADES, Rank.KING, "s1_1"),
+                card(Suit.HEARTS, Rank.KING, "s1_2"),
+                card(Suit.CLUBS, Rank.KING, "s1_3"),
+                card(Suit.SPADES, Rank.TEN, "s2_1"),
+                card(Suit.HEARTS, Rank.TEN, "s2_2"),
+                card(Suit.DIAMONDS, Rank.TEN, "s2_3"),
+                card(Suit.SPADES, Rank.JACK, "s3_1"),
+                card(Suit.HEARTS, Rank.JACK, "s3_2"),
+                card(Suit.CLUBS, Rank.JACK, "s3_3"),
+                card(Suit.SPADES, Rank.TWO, "2S_DEAD"),
+                card(Suit.SPADES, Rank.THREE, "3S_SHARED"),
+                card(Suit.HEARTS, Rank.THREE, "3H_LIVE")
+        );
+        List<CardInstance> deadHistory = List.of(
+                new CardInstance("as1", Card.of(Suit.SPADES, Rank.ACE), 1),
+                new CardInstance("as2", Card.of(Suit.SPADES, Rank.ACE), 2),
+                new CardInstance("as3", Card.of(Suit.SPADES, Rank.ACE), 3),
+                new CardInstance("4s1", Card.of(Suit.SPADES, Rank.FOUR), 1),
+                new CardInstance("4s2", Card.of(Suit.SPADES, Rank.FOUR), 2),
+                new CardInstance("4s3", Card.of(Suit.SPADES, Rank.FOUR), 3)
+        );
+        BotPlayerAgent rolloutBot = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView trapView = new PlayerGameView(
+                "T21", "G21", "BOT_1", GameStatus.IN_PROGRESS, 5L,
+                hand22Trap, List.of(), null, null, 80,
+                "BOT_1", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, deadHistory, 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "RUMMY_21", 1, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+        GameCommand trapCmd = rolloutBot.decideAction(trapView, r21);
+        assertThat(trapCmd).isInstanceOf(DiscardCommand.class);
+        assertThat(((DiscardCommand) trapCmd).cardInstanceId()).isEqualTo("2S_DEAD");
     }
 }

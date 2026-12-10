@@ -1,6 +1,11 @@
 import { useGameStore } from '../store/useGameStore';
 import type { CardInstance, PlayerGameView, WsClientMessage, WsServerMessage } from '../types/game';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  clearDeclareFeedback,
+  triggerValidShowFeedback,
+  triggerWrongShowFeedback,
+} from '../audio/declareFeedback';
 import { getWsBaseUrl, getApiBaseUrl } from '../utils/apiConfig';
 import {
   ensureAuthToken,
@@ -32,7 +37,6 @@ class GameSocketClient {
   private leaveInProgress = false;
   private lastSentJoinTableId: string | null = null;
   private lastSentJoinAt = 0;
-  private lastWrongShowVoiceKey: string | null = null;
 
   private url: string;
   /** Node that owns the current table, from a REDIRECT; cleared when the player leaves the table. */
@@ -215,6 +219,10 @@ class GameSocketClient {
           const next = msg.payload as PlayerGameView;
           useGameStore.getState().updateGameState(next);
 
+          const me = useGameStore.getState().playerId;
+          const roundKey = `${next.tableId}:${next.gameId}:${next.dealNumber ?? 1}`;
+          const pageHidden = typeof document !== 'undefined' && document.hidden;
+
           // Sound cues from state transitions
           if (!prev && next.gameStatus === 'IN_PROGRESS') {
             soundEngine.play('deal');
@@ -228,7 +236,6 @@ class GameSocketClient {
             !next.viewerIsEliminated
           ) {
             const dealPlaying = useGameStore.getState().dealInProgress;
-            const pageHidden = typeof document !== 'undefined' && document.hidden;
             const move = detectTurnCardTransition(prev, next, dealPlaying);
             const opponentDropped = hasNewlyDroppedOpponent(prev, next, dealPlaying);
             const deferTurnForPrecedingVoice =
@@ -240,56 +247,53 @@ class GameSocketClient {
               soundEngine.play('turn');
             }
           } else if (
-            prev?.gameStatus !== 'SHOWDOWN' &&
+            prev &&
+            prev.gameStatus !== 'SHOWDOWN' &&
             next.gameStatus === 'SHOWDOWN'
           ) {
-            soundEngine.play('declare');
-          } else if (
-            prev?.gameStatus === 'IN_PROGRESS' &&
-            next.gameStatus === 'COMPLETED'
+            if (next.winnerId && next.winnerId === me) {
+              triggerValidShowFeedback(roundKey);
+            } else {
+              soundEngine.play('declare');
+            }
+          }
+
+          if (
+            prev &&
+            !prev.viewerWrongShow &&
+            next.viewerWrongShow &&
+            prev.gameId === next.gameId
           ) {
-            const me = useGameStore.getState().playerId;
-            soundEngine.play(next.winnerId === me ? 'win' : 'lose');
-            if (!prev?.viewerWrongShow && next.viewerWrongShow) {
-              const wrongKey = `${next.tableId}:${next.gameId}:${next.dealNumber ?? 1}`;
-              if (this.lastWrongShowVoiceKey !== wrongKey) {
-                this.lastWrongShowVoiceKey = wrongKey;
-                soundEngine.playWrongShow();
-              }
-            }
-          } else if (!prev?.viewerWrongShow && next.viewerWrongShow && prev?.gameId === next.gameId) {
-            const wrongKey = `${next.tableId}:${next.gameId}:${next.dealNumber ?? 1}`;
-            if (this.lastWrongShowVoiceKey !== wrongKey) {
-              this.lastWrongShowVoiceKey = wrongKey;
-              soundEngine.playWrongShow();
-            }
+            triggerWrongShowFeedback(roundKey);
           }
         }
         break;
 
       case 'GAME_EVENT':
         if (msg.payload && typeof msg.payload === 'object' && 'eventType' in msg.payload) {
-          const evt = msg.payload as { eventType: string };
+          const evt = msg.payload as { eventType: string; gameId?: string; winnerId?: string };
           useGameStore.getState().setLastEventMessage(evt.eventType);
-          if (evt.eventType === 'ShowdownStartedEvent' || evt.eventType === 'DeclareAcceptedEvent') {
-            soundEngine.play('declare');
+          const store = useGameStore.getState();
+          const gs = store.gameState;
+          const roundKey = gs
+            ? `${gs.tableId}:${gs.gameId}:${gs.dealNumber ?? 1}`
+            : `event:${evt.gameId ?? 'game'}:1`;
+          if (evt.eventType === 'ShowdownStartedEvent') {
+            if (evt.winnerId && evt.winnerId === store.playerId) {
+              triggerValidShowFeedback(roundKey);
+            } else {
+              soundEngine.play('declare');
+            }
           } else if (evt.eventType === 'DeclareRejectedEvent') {
             const rejected = msg.payload as { playerId?: string; penaltyPoints?: number };
-            const store = useGameStore.getState();
             const isMe = rejected.playerId === store.playerId;
             const penalty = rejected.penaltyPoints ?? 80;
-            const oppName = store.gameState?.opponents?.find((o) => o.playerId === rejected.playerId)?.displayName;
+            const oppName = gs?.opponents?.find((o) => o.playerId === rejected.playerId)?.displayName;
             const text = isMe
               ? `Wrong show! You lost with ${penalty} pts penalty.`
               : `${oppName || 'Opponent'} made a wrong show (+${penalty} pts).`;
             if (isMe) {
-              soundEngine.play('error');
-              const gs = store.gameState;
-              const wrongKey = gs ? `${gs.tableId}:${gs.gameId}:${gs.dealNumber ?? 1}` : rejected.playerId || 'wrong_show';
-              if (this.lastWrongShowVoiceKey !== wrongKey) {
-                this.lastWrongShowVoiceKey = wrongKey;
-                soundEngine.playWrongShow();
-              }
+              triggerWrongShowFeedback(roundKey);
             }
             store.setErrorMessage(text);
             setTimeout(() => {
@@ -373,6 +377,7 @@ class GameSocketClient {
         this.targetServerId = null;
         this.clearResumeJoinTimer();
         this.clearRecoveryTimer();
+        clearDeclareFeedback();
         useGameStore.getState().leaveTable();
         useGameStore.getState().setErrorMessage(closed.message ?? 'This game has ended.');
         break;
@@ -668,6 +673,7 @@ class GameSocketClient {
     const { tableId, playerId } = useGameStore.getState();
     this.targetServerId = null;
     this.clearRecoveryTimer();
+    clearDeclareFeedback();
     this.sendMessage({
       type: 'LEAVE_TABLE',
       tableId,

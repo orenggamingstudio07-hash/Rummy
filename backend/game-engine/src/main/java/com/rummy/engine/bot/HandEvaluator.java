@@ -472,8 +472,24 @@ public final class HandEvaluator {
      * OPTIMIZED: Uses O(N) early-exit logic instead of generating all possible combinations.
      */
     public static boolean hasPureSequence(List<CardInstance> hand, Card cutJoker) {
+        return hasPureSequence(hand, cutJoker, false);
+    }
+
+    /**
+     * Variant-aware pure sequence check that also recognizes 21-Card Tunnelas
+     * (3 identical suited cards or 3 printed jokers) when {@code rules} treats them as pure.
+     */
+    public static boolean hasPureSequence(List<CardInstance> hand, Card cutJoker, RummyRules rules) {
+        boolean allowTunnela = rules != null && rules.getRequiredPureSequences() >= 3;
+        return hasPureSequence(hand, cutJoker, allowTunnela);
+    }
+
+    private static boolean hasPureSequence(List<CardInstance> hand, Card cutJoker, boolean allowTunnela) {
         if (hand == null || hand.size() < 3) {
             return false;
+        }
+        if (allowTunnela && hasTunnela(hand)) {
+            return true;
         }
         Map<com.rummy.engine.model.Suit, Set<Integer>> suitsToRanks = new EnumMap<>(com.rummy.engine.model.Suit.class);
         for (CardInstance c : hand) {
@@ -498,6 +514,24 @@ public final class HandEvaluator {
             // Check Ace-High wrapping (A, K, Q) => orders 1, 12, 13
             if (ranks.contains(1) && ranks.contains(12) && ranks.contains(13)) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasTunnela(List<CardInstance> hand) {
+        int printedJokers = 0;
+        Map<String, Integer> identicalCounts = new HashMap<>();
+        for (CardInstance c : hand) {
+            if (c.isPrintedJoker()) {
+                if (++printedJokers >= 3) {
+                    return true;
+                }
+            } else {
+                String key = c.getCard().suit().name() + ":" + c.getCard().rank().ordinal();
+                if (identicalCounts.merge(key, 1, Integer::sum) >= 3) {
+                    return true;
+                }
             }
         }
         return false;
@@ -788,7 +822,7 @@ public final class HandEvaluator {
         if (eliminationThreshold > 0 && cumulativeScore + dropPenalty >= eliminationThreshold) {
             return false;
         }
-        if (hasPureSequence(hand, cutJoker)) {
+        if (hasPureSequence(hand, cutJoker, rules)) {
             return false;
         }
         if (hand.stream().anyMatch(c -> c.isPrintedJoker() || c.getCard().isWildJoker(cutJoker))) {
@@ -890,7 +924,7 @@ public final class HandEvaluator {
     }
 
     private static boolean isDeadTurn1Hand(List<CardInstance> hand, Card cutJoker, RummyRules rules, int firstDrop) {
-        if (hasPureSequence(hand, cutJoker)) {
+        if (hasPureSequence(hand, cutJoker, rules)) {
             return false;
         }
         if (hand.stream().anyMatch(c -> c.isPrintedJoker() || c.getCard().isWildJoker(cutJoker))) {

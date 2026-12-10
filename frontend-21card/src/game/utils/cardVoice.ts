@@ -22,6 +22,7 @@ export const VOICE_EXTRA_SLUGS = [
   'your_turn',
   'please_discard',
   'auto_play',
+  'valid_show',
   'wrong_show',
   'joker',
   'printed_joker',

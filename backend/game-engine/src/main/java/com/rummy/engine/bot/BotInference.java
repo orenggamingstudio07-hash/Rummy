@@ -130,7 +130,49 @@ final class BotInference {
             UnseenDeck deck,
             Card cutJoker
     ) {
-        if (sol == null || freeCards == null || freeCards.size() < 2 || deck == null) {
+        if (sol == null) {
+            return 0.0;
+        }
+        double pureWeight = !sol.hasPure() ? 2.4 : (!sol.hasTwoSequences() ? 1.7 : 1.15);
+        double secondaryWeight = sol.hasPure() ? 0.95 : 0.35;
+        boolean oneAway = sol.hasPure() && sol.hasTwoSequences() && sol.unmeldedCount() <= 2;
+        return computeExpectationBonus(
+                freeCards, deck, cutJoker, false, sol.hasPure(), pureWeight, secondaryWeight, oneAway, 35.0);
+    }
+
+    /**
+     * Variant of {@link #oneDrawExpectationBonus} for 21-Card Rummy, counting Tunnela pair outs as
+     * pure outs, scaling probabilities to 3 decks, and detecting dead 1-away traps after 3 pures.
+     */
+    static double oneDrawExpectationBonus21(
+            TwentyOneCardBotSolver.Evaluation eval,
+            List<CardInstance> freeCards,
+            UnseenDeck deck,
+            Card cutJoker
+    ) {
+        if (eval == null) {
+            return 0.0;
+        }
+        boolean hasThreePures = eval.pureCount() >= 3;
+        double pureWeight = hasThreePures ? 1.25 : 2.4;
+        double secondaryWeight = hasThreePures ? 0.95 : 0.25;
+        boolean oneAway = hasThreePures && eval.unmeldedCount() <= 2;
+        return computeExpectationBonus(
+                freeCards, deck, cutJoker, true, hasThreePures, pureWeight, secondaryWeight, oneAway, 45.0);
+    }
+
+    private static double computeExpectationBonus(
+            List<CardInstance> freeCards,
+            UnseenDeck deck,
+            Card cutJoker,
+            boolean includeTunnela,
+            boolean countJokerOuts,
+            double pureWeight,
+            double secondaryWeight,
+            boolean isOneAway,
+            double probScaleNumerator
+    ) {
+        if (freeCards == null || freeCards.size() < 2 || deck == null) {
             return 0.0;
         }
 
@@ -154,7 +196,9 @@ final class BotInference {
                     int dHigh = Math.abs(a.rank().getAceHighOrder() - b.rank().getAceHighOrder());
                     int d = Math.min(dLow, dHigh);
 
-                    if (d == 1) {
+                    if (d == 0 && includeTunnela) {
+                        markPureOut(pureOut, a.suit(), a.rank());
+                    } else if (d == 1) {
                         hasConnectablePairForJoker = true;
                         boolean useAceHigh = dHigh == 1 && dLow > 1;
                         int minOrd = useAceHigh
@@ -202,15 +246,12 @@ final class BotInference {
         }
 
         double totalOuts = pureExpected + secondaryExpected;
-        double jokerOuts = (sol.hasPure() && hasConnectablePairForJoker) ? deck.remainingWildJokers() * 0.75 : 0.0;
+        double jokerOuts = (countJokerOuts && hasConnectablePairForJoker) ? deck.remainingWildJokers() * 0.75 : 0.0;
 
-        double weightedValue = 0.0;
-        double pureWeight = !sol.hasPure() ? 2.4 : (!sol.hasTwoSequences() ? 1.7 : 1.15);
-        weightedValue += pureExpected * pureWeight;
-        weightedValue += (secondaryExpected + jokerOuts) * (sol.hasPure() ? 0.95 : 0.35);
+        double weightedValue = pureExpected * pureWeight + (secondaryExpected + jokerOuts) * secondaryWeight;
 
         // One-away live trap detector: unmelded <= 2 with 0 live outs should lose the fake 1-away illusion
-        if (sol.hasPure() && sol.hasTwoSequences() && sol.unmeldedCount() <= 2) {
+        if (isOneAway) {
             double finishOuts = totalOuts + jokerOuts;
             if (finishOuts <= 0.5) {
                 return 8.0; // Dead 1-away trap penalty!
@@ -218,7 +259,7 @@ final class BotInference {
             weightedValue += Math.min(10.0, finishOuts * 1.4);
         }
 
-        double expectedProbScale = 35.0 / deck.totalUnseenCards();
+        double expectedProbScale = probScaleNumerator / deck.totalUnseenCards();
         return -Math.min(14.0, weightedValue * expectedProbScale);
     }
 

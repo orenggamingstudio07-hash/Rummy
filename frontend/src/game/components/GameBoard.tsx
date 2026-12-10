@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
 import { OpponentSeat, type SeatPosition } from './OpponentSeat';
@@ -11,6 +11,11 @@ import { LogOut, Wifi, AlertCircle, Menu, X, RotateCw, Wallet } from 'lucide-rea
 import { SoundToggle } from './SoundToggle';
 import { FullscreenToggle } from './FullscreenToggle';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  clearDeclareFeedback,
+  getDeclareFeedbackSnapshot,
+  subscribeDeclareFeedback,
+} from '../audio/declareFeedback';
 import { GameResultModal } from './GameResultModal';
 import { InsufficientBalanceModal } from './InsufficientBalanceModal';
 import { PoolScoreboardModal } from './PoolScoreboardModal';
@@ -127,6 +132,20 @@ export const GameBoard: React.FC = () => {
   const modalScroll = useModalScroll();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [voiceOn, setVoiceOn] = React.useState(() => soundEngine.isVoiceEnabled());
+  const declareFeedback = useSyncExternalStore(
+    subscribeDeclareFeedback,
+    getDeclareFeedbackSnapshot,
+    getDeclareFeedbackSnapshot,
+  );
+  const currentRoundKey = gameState
+    ? `${gameState.tableId}:${gameState.gameId}:${gameState.dealNumber ?? 1}`
+    : null;
+  const waitingForDeclareFeedback = Boolean(
+    currentRoundKey && declareFeedback.holdActive && declareFeedback.roundKey === currentRoundKey,
+  );
+  const resultModalOpen = Boolean(
+    gameState?.gameStatus === 'COMPLETED' && !waitingForDeclareFeedback,
+  );
   const [scoreboardOpen, setScoreboardOpen] = React.useState(false);
   const [resumeFailed, setResumeFailed] = React.useState(false);
   const [dealPlaying, setDealPlaying] = React.useState(false);
@@ -185,6 +204,7 @@ export const GameBoard: React.FC = () => {
   React.useEffect(() => {
     return () => {
       useGameStore.getState().setDealInProgress(false);
+      clearDeclareFeedback();
     };
   }, []);
 
@@ -228,10 +248,6 @@ export const GameBoard: React.FC = () => {
 
     prevStatusRef.current = status;
     prevDealNumberRef.current = dealNum;
-
-    if (prev && prev !== 'SHOWDOWN' && status === 'SHOWDOWN') {
-      soundEngine.play('declare');
-    }
 
     if (status === 'WAITING_FOR_PLAYERS') {
       dealPlayedKeyRef.current = null;
@@ -321,6 +337,7 @@ export const GameBoard: React.FC = () => {
       prevTableIdRef.current = null;
       prevStatusRef.current = null;
       prevDealNumberRef.current = null;
+      clearDeclareFeedback();
       setDealPlaying(false);
       useGameStore.getState().setDealInProgress(false);
       setDealTargets([]);
@@ -575,7 +592,7 @@ export const GameBoard: React.FC = () => {
 
       <main
         className={`casino-table${dealPlaying ? ' deal-in-progress' : ''}`}
-        style={gameState?.gameStatus === 'COMPLETED' ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
+        style={resultModalOpen ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
       >
         <div
           className="casino-table-stage"
@@ -586,6 +603,21 @@ export const GameBoard: React.FC = () => {
             backgroundImage: `url('${boardTheme.src}')`,
           }}
         >
+          {waitingForDeclareFeedback && declareFeedback.kind && (
+            <div
+              className={`board-declare-toast ${
+                declareFeedback.kind === 'VALID_SHOW'
+                  ? 'board-declare-toast--valid'
+                  : 'board-declare-toast--wrong'
+              }`}
+              role="status"
+            >
+              {declareFeedback.kind === 'VALID_SHOW'
+                ? 'Valid Show! Rummy! Yes!'
+                : 'Wrong Show! You showed wrong card'}
+            </div>
+          )}
+
           {eliminationNotice && (
             <div className="board-elimination-toast" role="status">
               <span className="board-elimination-icon">💀</span>
@@ -811,7 +843,7 @@ export const GameBoard: React.FC = () => {
       </main>
 
       <GameResultModal
-        isOpen={gameState?.gameStatus === 'COMPLETED'}
+        isOpen={resultModalOpen}
         onOpenScoreboard={() => setScoreboardOpen(true)}
       />
 

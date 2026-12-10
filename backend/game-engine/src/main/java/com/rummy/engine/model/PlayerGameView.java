@@ -505,10 +505,14 @@ public record PlayerGameView(
     }
 
     /**
-     * Factory that projects a player-specific view from the authoritative GameState.
+     * Factory that projects a player-specific view from the authoritative GameState,
+     * deriving ruleset elimination thresholds and deal counts from the state's ruleset.
      */
     public static PlayerGameView from(GameState state, String viewerPlayerId) {
-        return from(state, viewerPlayerId, 0, List.of(), null, null, 0, List.of(), 1);
+        var rulesOpt = com.rummy.engine.rules.RulesetRegistry.getRuleset(state != null ? state.getRulesetId() : null);
+        int eliminationThreshold = rulesOpt.map(com.rummy.engine.rules.RummyRules::getEliminationThreshold).orElse(0);
+        int totalDeals = rulesOpt.map(com.rummy.engine.rules.RummyRules::getTotalDeals).orElse(1);
+        return from(state, viewerPlayerId, eliminationThreshold, List.of(), null, null, 0, List.of(), totalDeals);
     }
 
     /**

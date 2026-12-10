@@ -67,6 +67,8 @@ describe('cardVoice slug resolution', () => {
   it('exposes the expected table callout extras', () => {
     expect(VOICE_EXTRA_SLUGS).toContain('your_turn');
     expect(VOICE_EXTRA_SLUGS).toContain('auto_play');
+    expect(VOICE_EXTRA_SLUGS).toContain('valid_show');
+    expect(VOICE_EXTRA_SLUGS).toContain('wrong_show');
     expect(VOICE_EXTRA_SLUGS).toContain('printed_joker');
     expect(VOICE_EXTRA_SLUGS).toContain('dropped');
     expect(VOICE_EXTRA_SLUGS).toContain('pure_sequence');

@@ -301,6 +301,83 @@ class HandEvaluatorTest {
     }
 
     @Test
+    @DisplayName("should solve 22-card 21-Card Rummy declaration across multiple independent jokers and wild pure runs")
+    void testTwentyOneCardMultiJokerDeclaration() {
+        var r21 = new com.rummy.engine.rules.TwentyOneCardRummyRules();
+        Card cutSeven = Card.of(Suit.CLUBS, Rank.SEVEN);
+        List<CardInstance> hand22 = List.of(
+                // Pure #1 naturally contains 7♥ (even though 7 is wild joker!)
+                card(Suit.HEARTS, Rank.FIVE, "p1_1"),
+                card(Suit.HEARTS, Rank.SIX, "p1_2"),
+                card(Suit.HEARTS, Rank.SEVEN, "p1_w7h"),
+                // Pure #2 (5-card sequence)
+                card(Suit.CLUBS, Rank.TWO, "p2_1"),
+                card(Suit.CLUBS, Rank.THREE, "p2_2"),
+                card(Suit.CLUBS, Rank.FOUR, "p2_3"),
+                card(Suit.CLUBS, Rank.FIVE, "p2_4"),
+                card(Suit.CLUBS, Rank.SIX, "p2_5"),
+                // Pure #3: Tunnela (9♠ x 3)
+                new CardInstance("t1", Card.of(Suit.SPADES, Rank.NINE), 1),
+                new CardInstance("t2", Card.of(Suit.SPADES, Rank.NINE), 2),
+                new CardInstance("t3", Card.of(Suit.SPADES, Rank.NINE), 3),
+                // Impure #1 using PJ1
+                card(Suit.DIAMONDS, Rank.QUEEN, "i1_1"),
+                card(Suit.DIAMONDS, Rank.KING, "i1_2"),
+                new CardInstance("pj1", Card.printedJoker(), 1),
+                // 4-card Set (3 naturals + PJ2)
+                card(Suit.SPADES, Rank.TEN, "s1_1"),
+                card(Suit.CLUBS, Rank.TEN, "s1_2"),
+                card(Suit.DIAMONDS, Rank.TEN, "s1_3"),
+                new CardInstance("pj2", Card.printedJoker(), 2),
+                // 3-card Set (2 naturals + wild 7♦)
+                card(Suit.SPADES, Rank.FOUR, "s2_1"),
+                card(Suit.DIAMONDS, Rank.FOUR, "s2_2"),
+                card(Suit.DIAMONDS, Rank.SEVEN, "w7d"),
+                // Finish card (3+5+3+3+4+3+1 = 22 cards; A♥ has no suit/rank mates in hand)
+                card(Suit.HEARTS, Rank.ACE, "FINISH_MJ")
+        );
+
+        Optional<HandEvaluator.EvaluationResult> win = HandEvaluator.findWinningDeclaration(hand22, cutSeven, r21);
+        assertThat(win).isPresent();
+        assertThat(win.get().isWinningDeclaration()).isTrue();
+        assertThat(win.get().finishCard().getInstanceId()).isEqualTo("FINISH_MJ");
+        assertThat(r21.validateDeclaration(win.get().meldedGroups(), cutSeven).isValid()).isTrue();
+    }
+
+    @Test
+    @DisplayName("should recognize 21-Card Tunnela as a pure sequence in Turn-1 and middle-drop checks")
+    void testTunnelaCountsAsPureFor21CardDrop() {
+        var r21 = new com.rummy.engine.rules.TwentyOneCardRummyRules();
+        List<CardInstance> handWithTunnelaOnly = List.of(
+                new CardInstance("t1", Card.of(Suit.CLUBS, Rank.SIX), 1),
+                new CardInstance("t2", Card.of(Suit.CLUBS, Rank.SIX), 2),
+                new CardInstance("t3", Card.of(Suit.CLUBS, Rank.SIX), 3),
+                card(Suit.SPADES, Rank.KING, "k1"),
+                card(Suit.HEARTS, Rank.QUEEN, "q1"),
+                card(Suit.DIAMONDS, Rank.JACK, "j1"),
+                card(Suit.SPADES, Rank.TEN, "t10"),
+                card(Suit.HEARTS, Rank.NINE, "n9"),
+                card(Suit.DIAMONDS, Rank.EIGHT, "e8"),
+                card(Suit.CLUBS, Rank.FOUR, "f4"),
+                card(Suit.SPADES, Rank.THREE, "t3_c"),
+                card(Suit.HEARTS, Rank.TWO, "t2_c"),
+                card(Suit.DIAMONDS, Rank.ACE, "a1"),
+                card(Suit.CLUBS, Rank.ACE, "a2"),
+                card(Suit.SPADES, Rank.SEVEN, "s7"),
+                card(Suit.HEARTS, Rank.FIVE, "h5"),
+                card(Suit.DIAMONDS, Rank.FIVE, "d5"),
+                card(Suit.CLUBS, Rank.KING, "kc"),
+                card(Suit.HEARTS, Rank.KING, "kh"),
+                card(Suit.DIAMONDS, Rank.NINE, "d9"),
+                card(Suit.SPADES, Rank.TWO, "s2")
+        );
+
+        assertThat(HandEvaluator.hasPureSequence(handWithTunnelaOnly, null, r21)).isTrue();
+        assertThat(HandEvaluator.shouldTakeMiddleDrop(handWithTunnelaOnly, null, r21, 0, 0, 8, 2)).isFalse();
+        assertThat(HandEvaluator.shouldTakeFirstDrop(handWithTunnelaOnly, null, r21, 0, 0, 4)).isFalse();
+    }
+
+    @Test
     @DisplayName("Deals protective first drop engages only on final deal with safe chip lead and dead hand")
     void testDealsProtectiveDrop() {
         DealsRummyRules dealsRules = new DealsRummyRules(); // totalDeals=2, firstDropPenalty=20 (threshold > 50)

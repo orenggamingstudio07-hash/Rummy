@@ -8,6 +8,7 @@ import com.rummy.engine.command.*;
 import com.rummy.engine.model.*;
 import com.rummy.engine.rules.DealsRummyRules;
 import com.rummy.engine.rules.PointsRummyRules;
+import com.rummy.engine.rules.Pool101Rules;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -460,5 +461,51 @@ class TableActorTest {
         }
 
         assertThat(objectMapper.readTree(liveView).get("payload").get("waitSecondsRemaining").isNull()).isTrue();
+    }
+
+    @Test
+    @DisplayName("TableActor passes full Pool threshold and Deals totalDeals context into bot views")
+    void botViewsReceivePoolThresholdAndDealsTotalDeals() {
+        Instant now = Instant.now();
+
+        GameState poolState = new GameState("G_POOL_BOT", "T_POOL_BOT", "POOL_101", "1.0.0", List.of(), Deck.createStandard13CardDeck());
+        TableActor poolActor = new TableActor("T_POOL_BOT", poolState, new Pool101Rules(),
+                new GameEngine(() -> 0L, 0), objectMapper, scheduler);
+        try {
+            poolActor.registerBot("BOT_1", "Vikram", com.rummy.engine.bot.BotDifficulty.HARD);
+            poolActor.processCommand(new JoinCommand("j1", "G_POOL_BOT", "BOT_1", "Vikram", 0, true, now), "r1");
+            poolActor.processCommand(new JoinCommand("j2", "G_POOL_BOT", "H1", "Human", 1, false, now), "r2");
+            poolActor.processCommand(new JoinCommand("j3", "G_POOL_BOT", "H2", "Human2", 2, false, now), "r3");
+            poolActor.processCommand(new ReadyCommand("rd1", "G_POOL_BOT", "BOT_1", now), "r4");
+            poolActor.processCommand(new ReadyCommand("rd2", "G_POOL_BOT", "H1", now), "r5");
+            poolActor.processCommand(new ReadyCommand("rd3", "G_POOL_BOT", "H2", now), "r6");
+            poolActor.processCommand(new StartGameCommand("st1", "G_POOL_BOT", "BOT_1", now), "r7");
+
+            PlayerGameView poolBotView = poolActor.botViewFor("BOT_1");
+            assertThat(poolBotView.eliminationThreshold()).isEqualTo(101);
+            assertThat(poolBotView.manualDropAllowed()).isTrue();
+        } finally {
+            poolActor.destroy();
+        }
+
+        GameState dealsState = new GameState("G_DEALS_BOT", "T_DEALS_BOT", "DEALS_2", "1.0.0", List.of(), Deck.createStandard13CardDeck());
+        TableActor dealsActor = new TableActor("T_DEALS_BOT", dealsState, new DealsRummyRules("DEALS_2", 2),
+                new GameEngine(() -> 0L, 0), objectMapper, scheduler);
+        try {
+            dealsActor.registerBot("BOT_1", "Vikram", com.rummy.engine.bot.BotDifficulty.HARD);
+            dealsActor.processCommand(new JoinCommand("j1", "G_DEALS_BOT", "BOT_1", "Vikram", 0, true, now), "r1");
+            dealsActor.processCommand(new JoinCommand("j2", "G_DEALS_BOT", "H1", "Human", 1, false, now), "r2");
+            dealsActor.processCommand(new JoinCommand("j3", "G_DEALS_BOT", "H2", "Human2", 2, false, now), "r3");
+            dealsActor.processCommand(new ReadyCommand("rd1", "G_DEALS_BOT", "BOT_1", now), "r4");
+            dealsActor.processCommand(new ReadyCommand("rd2", "G_DEALS_BOT", "H1", now), "r5");
+            dealsActor.processCommand(new ReadyCommand("rd3", "G_DEALS_BOT", "H2", now), "r6");
+            dealsActor.processCommand(new StartGameCommand("st1", "G_DEALS_BOT", "BOT_1", now), "r7");
+
+            PlayerGameView dealsBotView = dealsActor.botViewFor("BOT_1");
+            assertThat(dealsBotView.totalDeals()).isEqualTo(2);
+            assertThat(dealsBotView.manualDropAllowed()).isTrue();
+        } finally {
+            dealsActor.destroy();
+        }
     }
 }

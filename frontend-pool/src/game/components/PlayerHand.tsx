@@ -6,6 +6,13 @@ import { soundEngine } from '../audio/soundEngine';
 import { getTableRotationDegrees, TURN_FLIGHT_MS } from '../utils/dealAnimationGeometry';
 import { computeHandCardMetrics } from '../utils/handCardLayout';
 import type { GroupValidationType } from '../types/game';
+import {
+  clearFinishDragHover,
+  dispatchFinishSlotDrop,
+  getActiveDragIds,
+  setActiveDragIds,
+  setFinishDragHover,
+} from '../utils/declareAction';
 
 const GROUP_TYPE_LABELS: Record<GroupValidationType, string> = {
   PURE_SEQUENCE: 'Pure',
@@ -17,16 +24,26 @@ const GROUP_TYPE_LABELS: Record<GroupValidationType, string> = {
 const DND_MIME = 'application/x-rummy-cards';
 const DRAG_THRESHOLD_PX = 10;
 
-// In-memory fallback if browser dataTransfer payload is restricted
-let activeDragCardIds: string[] = [];
-
-interface DropTarget {
-  groupId: string | 'NEW';
-  insertIndex?: number;
-}
+type DropTarget =
+  | {
+      kind: 'GROUP';
+      groupId: string | 'NEW';
+      insertIndex?: number;
+    }
+  | {
+      kind: 'FINISH';
+    };
 
 function findDropTarget(clientX: number, clientY: number, dragIds: string[]): DropTarget | null {
   const stack = document.elementsFromPoint(clientX, clientY);
+  if (dragIds.length === 1) {
+    for (const el of stack) {
+      if (!(el instanceof HTMLElement)) continue;
+      if (el.closest('[data-drop-finish="true"]')) {
+        return { kind: 'FINISH' };
+      }
+    }
+  }
   let zone: HTMLElement | null = null;
   for (const el of stack) {
     if (!(el instanceof HTMLElement)) continue;
@@ -40,18 +57,18 @@ function findDropTarget(clientX: number, clientY: number, dragIds: string[]): Dr
 
   const groupId = zone.dataset.dropGroup as string | 'NEW';
   if (groupId === 'NEW') {
-    return { groupId: 'NEW' };
+    return { kind: 'GROUP', groupId: 'NEW' };
   }
 
   const allSlots = Array.from(zone.querySelectorAll<HTMLElement>('.hand-card-slot[data-card-id]'));
   if (allSlots.length === 0) {
-    return { groupId, insertIndex: 0 };
+    return { kind: 'GROUP', groupId, insertIndex: 0 };
   }
 
   const dragSet = new Set(dragIds);
   const remainingSlots = allSlots.filter((s) => !dragSet.has(s.dataset.cardId || ''));
   if (remainingSlots.length === 0) {
-    return { groupId, insertIndex: 0 };
+    return { kind: 'GROUP', groupId, insertIndex: 0 };
   }
 
   // Locate hovered non-dragged slot inside this group
@@ -79,6 +96,7 @@ function findDropTarget(clientX: number, clientY: number, dragIds: string[]): Dr
     const hoveredRemIdx = remainingSlots.indexOf(hoveredSlot);
     if (hoveredOrigIdx >= 0 && hoveredRemIdx >= 0 && hoveredOrigIdx !== dragOrigIdx) {
       return {
+        kind: 'GROUP',
         groupId,
         insertIndex: dragOrigIdx < hoveredOrigIdx ? hoveredRemIdx + 1 : hoveredRemIdx,
       };
@@ -101,7 +119,7 @@ function findDropTarget(clientX: number, clientY: number, dragIds: string[]): Dr
     }
   }
 
-  return { groupId, insertIndex };
+  return { kind: 'GROUP', groupId, insertIndex };
 }
 
 interface PlayerHandProps {
@@ -363,6 +381,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
     setTouchDragging(false);
     setDraggingIds([]);
     setDropTarget(null);
+    clearFinishDragHover();
 
     document.querySelectorAll('.rummy-card.dragging').forEach((el) => {
       el.classList.remove('dragging');
@@ -370,7 +389,9 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
 
     if (drag?.active && dropped) {
       const target = findDropTarget(clientX, clientY, drag.ids);
-      if (target) {
+      if (target?.kind === 'FINISH' && drag.ids.length === 1) {
+        dispatchFinishSlotDrop(drag.ids[0]);
+      } else if (target?.kind === 'GROUP') {
         commitMove(drag.ids, target.groupId, target.insertIndex);
       }
       suppressClickRef.current = true;
@@ -379,7 +400,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
       }, 300);
     }
 
-    activeDragCardIds = [];
+    setActiveDragIds([]);
   };
 
   useEffect(() => {
@@ -396,7 +417,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
         drag.active = true;
         setTouchDragging(true);
         setDraggingIds(drag.ids);
-        activeDragCardIds = drag.ids;
+        setActiveDragIds(drag.ids);
         const source = document.getElementById(`card-${drag.cardId}`);
         if (source) {
           source.classList.add('dragging');
@@ -408,6 +429,11 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
       moveGhost(e.clientX, e.clientY);
       const over = findDropTarget(e.clientX, e.clientY, drag.ids);
       setDropTarget(over);
+      setFinishDragHover(
+        over?.kind === 'FINISH' && drag.ids.length === 1
+          ? { active: true, cardId: drag.ids[0] }
+          : { active: false, cardId: null },
+      );
     };
 
     const onUp = (e: PointerEvent) => {
@@ -439,6 +465,8 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      clearFinishDragHover();
+      setActiveDragIds([]);
       removeGhost();
     };
   }, []);
@@ -488,7 +516,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
       return;
     }
     const ids = resolveDragIds(cardId);
-    activeDragCardIds = ids;
+    setActiveDragIds(ids);
     setDraggingIds(ids);
     const payload = JSON.stringify(ids);
     try {
@@ -505,8 +533,9 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
     (e.currentTarget as HTMLElement).classList.remove('dragging');
     setDropTarget(null);
     setDraggingIds([]);
+    clearFinishDragHover();
     setTimeout(() => {
-      activeDragCardIds = [];
+      setActiveDragIds([]);
     }, 250);
   };
 
@@ -521,9 +550,9 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
         }
       }
     } catch {
-      // fallback to activeDragCardIds
+      // fallback to in-memory active drag IDs
     }
-    return activeDragCardIds.length > 0 ? [...activeDragCardIds] : [];
+    return getActiveDragIds();
   };
 
   const allowDrop = (e: React.DragEvent, targetId: string) => {
@@ -531,14 +560,14 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
     e.dataTransfer.dropEffect = 'move';
     const ids = parseDragIds(e);
     const resolved = findDropTarget(e.clientX, e.clientY, ids);
-    setDropTarget(resolved ?? { groupId: targetId });
+    setDropTarget(resolved?.kind === 'GROUP' ? resolved : { kind: 'GROUP', groupId: targetId });
   };
 
   const handleDragLeave = (e: React.DragEvent, targetId: string) => {
     const related = e.relatedTarget as Node | null;
     const current = e.currentTarget as HTMLElement;
     if (related && current.contains(related)) return;
-    if (dropTarget?.groupId === targetId) {
+    if (dropTarget?.kind === 'GROUP' && dropTarget.groupId === targetId) {
       setDropTarget(null);
     }
   };
@@ -550,11 +579,12 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
     const resolved = findDropTarget(e.clientX, e.clientY, ids);
     setDropTarget(null);
     setDraggingIds([]);
-    activeDragCardIds = [];
+    clearFinishDragHover();
+    setActiveDragIds([]);
     commitMove(
       ids,
       targetGroupId,
-      resolved?.groupId === targetGroupId ? resolved.insertIndex : undefined,
+      resolved?.kind === 'GROUP' && resolved.groupId === targetGroupId ? resolved.insertIndex : undefined,
     );
   };
 
@@ -598,7 +628,7 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
         )}
 
         {displayedGroups.map((group, groupIdx) => {
-          const isOver = dropTarget?.groupId === group.id;
+          const isOver = dropTarget?.kind === 'GROUP' && dropTarget.groupId === group.id;
 
           const visibleCards = arrivedCardIds
             ? group.cards.filter((c) => arrivedCardIds.has(c.instanceId))
@@ -606,14 +636,15 @@ export const PlayerHand: React.FC<PlayerHandProps> = ({ arrivingCount }) => {
           const nonDraggedIds = visibleCards
             .filter((c) => !draggingIds.includes(c.instanceId))
             .map((c) => c.instanceId);
+          const targetInsertIndex = dropTarget?.kind === 'GROUP' ? dropTarget.insertIndex : undefined;
           const dropBeforeCardId =
-            isOver && dropTarget?.insertIndex !== undefined && dropTarget.insertIndex < nonDraggedIds.length
-              ? nonDraggedIds[dropTarget.insertIndex]
+            isOver && targetInsertIndex !== undefined && targetInsertIndex < nonDraggedIds.length
+              ? nonDraggedIds[targetInsertIndex]
               : null;
           const dropAfterCardId =
             isOver &&
-            dropTarget?.insertIndex !== undefined &&
-            dropTarget.insertIndex >= nonDraggedIds.length &&
+            targetInsertIndex !== undefined &&
+            targetInsertIndex >= nonDraggedIds.length &&
             nonDraggedIds.length > 0
               ? nonDraggedIds[nonDraggedIds.length - 1]
               : null;

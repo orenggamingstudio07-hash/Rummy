@@ -73,6 +73,8 @@ class SoundEngine {
   private activeVoiceSource: AudioBufferSourceNode | null = null;
   private activeVoiceAudio: HTMLAudioElement | null = null;
   private activeVoiceBusy = false;
+  private activeVoiceOnEnded: (() => void) | null = null;
+  private declareVoiceActive = false;
   private voiceQueue: Array<{ slug: string; volume: number; onPlay?: () => void }> = [];
   private voiceToken = 0;
 
@@ -152,11 +154,25 @@ class SoundEngine {
     return this.voiceEnabled;
   }
 
+  private finishActiveVoiceCallback(): void {
+    const cb = this.activeVoiceOnEnded;
+    this.activeVoiceOnEnded = null;
+    this.declareVoiceActive = false;
+    if (cb) {
+      try {
+        cb();
+      } catch {
+        // ignore listener errors
+      }
+    }
+  }
+
   private stopActiveVoice(clearQueue = true): void {
     this.activeVoiceBusy = false;
     if (clearQueue) {
       this.voiceQueue = [];
     }
+    this.finishActiveVoiceCallback();
     if (this.activeVoiceSource) {
       try {
         this.activeVoiceSource.onended = null;
@@ -284,10 +300,23 @@ class SoundEngine {
     this.queueVoiceClip('please_discard', 0.84);
   }
 
+  /** Announce that the player showed a valid declaration ("Valid show! Rummy! Yes!"). */
+  playValidShow(onEnded?: () => void): void {
+    if (this.muted) {
+      onEnded?.();
+      return;
+    }
+    const ctx = this.ensureCtx();
+    if (ctx) {
+      if (ctx.state === 'suspended') void ctx.resume();
+      this.chord(ctx, [523.25, 659.25, 783.99, 1046.5], 0.16, 0.055);
+    }
+    this.playVoiceClip('valid_show', 0.92, true, onEnded);
+  }
+
   /** Announce that the player showed an invalid / wrong declaration. */
-  playWrongShow(): void {
-    if (this.muted || !this.voiceEnabled || typeof window === 'undefined') return;
-    this.playVoiceClip('wrong_show', 0.88);
+  playWrongShow(onEnded?: () => void): void {
+    this.playVoiceClip('wrong_show', 0.9, true, onEnded);
   }
 
   /** Announce that timeout auto-play is running for the idle player on the table. */
@@ -298,9 +327,26 @@ class SoundEngine {
   }
 
   /** Play a pre-recorded dealer voice clip cleanly (optionally clearing pending queued clips). */
-  playVoiceClip(slug: string, volume = 0.74, clearQueue = true): void {
-    if (this.muted || !this.voiceEnabled || typeof window === 'undefined') return;
+  playVoiceClip(slug: string, volume = 0.74, clearQueue = true, onEnded?: () => void): void {
+    let settled = false;
+    const notifyEnded = () => {
+      if (settled) return;
+      settled = true;
+      if (this.activeVoiceOnEnded === notifyEnded) {
+        this.activeVoiceOnEnded = null;
+        this.declareVoiceActive = false;
+      }
+      onEnded?.();
+    };
+
+    if (this.muted || !this.voiceEnabled || typeof window === 'undefined') {
+      notifyEnded();
+      return;
+    }
     this.stopActiveVoice(clearQueue);
+    this.activeVoiceOnEnded = notifyEnded;
+    this.declareVoiceActive = slug === 'valid_show' || slug === 'wrong_show';
+
     const token = ++this.voiceToken;
     this.activeVoiceBusy = true;
     const ctx = this.ensureCtx();
@@ -314,12 +360,14 @@ class SoundEngine {
           this.activeVoiceSource = src;
           src.onended = () => {
             if (this.activeVoiceSource === src) this.activeVoiceSource = null;
+            notifyEnded();
             if (token === this.voiceToken) {
               this.activeVoiceBusy = false;
               this.flushQueuedVoice();
             }
           };
         } else {
+          notifyEnded();
           this.activeVoiceBusy = false;
           this.flushQueuedVoice();
         }
@@ -328,6 +376,7 @@ class SoundEngine {
 
       void this.loadVoiceBuffer(slug, ctx).then((decoded) => {
         if (!decoded || token !== this.voiceToken || this.muted || !this.voiceEnabled) {
+          notifyEnded();
           if (token === this.voiceToken) {
             this.activeVoiceBusy = false;
             this.flushQueuedVoice();
@@ -339,12 +388,14 @@ class SoundEngine {
           this.activeVoiceSource = src;
           src.onended = () => {
             if (this.activeVoiceSource === src) this.activeVoiceSource = null;
+            notifyEnded();
             if (token === this.voiceToken) {
               this.activeVoiceBusy = false;
               this.flushQueuedVoice();
             }
           };
         } else {
+          notifyEnded();
           this.activeVoiceBusy = false;
           this.flushQueuedVoice();
         }
@@ -359,6 +410,7 @@ class SoundEngine {
         this.activeVoiceAudio = audio;
         const finishAudio = () => {
           if (this.activeVoiceAudio === audio) this.activeVoiceAudio = null;
+          notifyEnded();
           if (token === this.voiceToken) {
             this.activeVoiceBusy = false;
             this.flushQueuedVoice();
@@ -368,9 +420,11 @@ class SoundEngine {
         audio.onerror = finishAudio;
         void audio.play().catch(finishAudio);
       } catch {
+        notifyEnded();
         this.activeVoiceBusy = false;
       }
     } else {
+      notifyEnded();
       this.activeVoiceBusy = false;
     }
   }
@@ -379,7 +433,7 @@ class SoundEngine {
   playCardCallout(card: CardInstance | null | undefined, waitIfBusy = false): void {
     const slug = resolveCardVoiceSlug(card);
     if (slug) {
-      if (waitIfBusy) {
+      if (waitIfBusy || this.declareVoiceActive) {
         this.queueVoiceClip(slug, 0.72);
       } else {
         this.playVoiceClip(slug, 0.76);
@@ -697,7 +751,7 @@ class SoundEngine {
     const now = performance.now();
     if (now - this.lastWinPlay < 2500) return;
     this.lastWinPlay = now;
-    this.stopActiveVoice(true);
+    if (!this.declareVoiceActive) this.stopActiveVoice(true);
 
     const ctx = this.ensureCtx();
     if (ctx && ctx.state === 'suspended') void ctx.resume();
@@ -732,7 +786,7 @@ class SoundEngine {
     const now = performance.now();
     if (now - this.lastLosePlay < 2500) return;
     this.lastLosePlay = now;
-    this.stopActiveVoice(true);
+    if (!this.declareVoiceActive) this.stopActiveVoice(true);
 
     const ctx = this.ensureCtx();
     if (ctx && ctx.state === 'suspended') void ctx.resume();
@@ -768,7 +822,7 @@ class SoundEngine {
     const now = performance.now();
     if (now - this.lastDeclarePlay < 3000) return;
     this.lastDeclarePlay = now;
-    this.stopActiveVoice(true);
+    if (!this.declareVoiceActive) this.stopActiveVoice(true);
 
     const ctx = this.ensureCtx();
     if (ctx && ctx.state === 'suspended') void ctx.resume();
