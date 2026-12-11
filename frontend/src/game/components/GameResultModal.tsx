@@ -19,7 +19,7 @@ import { FullscreenToggle } from './FullscreenToggle';
 import { CardView } from './CardView';
 import type { CardInstance, GroupValidationType } from '../types/game';
 import { evaluateCardGroup, getCardScore, isJoker } from '../rules/clientValidator';
-import { photoForCharacter, getAvatarForPlayer } from '../utils/avatarUtils';
+import { photoForCharacter, resolveOpponentAvatarPhoto } from '../utils/avatarUtils';
 import { useModalScroll } from '../hooks/useModalScroll';
 import { cancelQuickMatch, startQuickMatchFromTable } from '../utils/quickMatch';
 
@@ -656,8 +656,12 @@ const GameResultView: React.FC<GameResultModalProps> = ({ isOpen, onOpenScoreboa
         opp.status === 'ELIMINATED' ||
         (isPool && oppCum >= threshold)
       );
-      const av = getAvatarForPlayer(opp.displayName || opp.playerId);
-      const avPhoto = opp.avatarId ? photoForCharacter(opp.avatarId) : av.photo;
+      const avPhoto = resolveOpponentAvatarPhoto(
+        opp.displayName,
+        opp.playerId,
+        opp.avatarId,
+        opp.isBot,
+      );
       return {
         playerId: opp.playerId,
         name: opp.displayName,

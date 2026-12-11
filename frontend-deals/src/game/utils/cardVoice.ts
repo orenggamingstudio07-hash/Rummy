@@ -19,6 +19,7 @@ const VOICE_RANKS = [
 const VOICE_SUITS = ['SPADES', 'HEARTS', 'DIAMONDS', 'CLUBS'] as const;
 
 export const VOICE_EXTRA_SLUGS = [
+  'arena_welcome',
   'your_turn',
   'please_discard',
   'auto_play',
@@ -31,6 +32,14 @@ export const VOICE_EXTRA_SLUGS = [
   'one_card_left',
   'two_cards_left',
 ] as const;
+
+/** Resolves the static URL for a table voice clip slug. */
+export function resolveVoiceClipUrl(slug: string): string {
+  if (slug === 'arena_welcome') {
+    return '/sounds/voice/arena_welcome.wav';
+  }
+  return `/sounds/voice/${encodeURIComponent(slug)}.mp3`;
+}
 
 /** Maps a playing card to its pre-recorded neural voice clip slug in `/sounds/voice/`. */
 export function resolveCardVoiceSlug(card: CardInstance | null | undefined): string | null {

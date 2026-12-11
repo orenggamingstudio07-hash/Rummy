@@ -274,7 +274,7 @@ class BotStrengthBenchmarkTest {
         assertThat(hardPoolMatchWins).isGreaterThan(easyPoolMatchWins);
 
         DealsRummyRules dealsRules = new DealsRummyRules("DEALS_2", 2);
-        int dealsMatches = 120;
+        int dealsMatches = 300;
         int hardDealsWins = 0;
         int easyDealsWins = 0;
 

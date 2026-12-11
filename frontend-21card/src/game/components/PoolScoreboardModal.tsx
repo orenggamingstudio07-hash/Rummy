@@ -3,7 +3,7 @@ import { useGameStore } from '../store/useGameStore';
 import { X, Trophy } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { socketClient } from '../websocket/GameSocketClient';
-import { photoForCharacter, getAvatarForPlayer } from '../utils/avatarUtils';
+import { photoForCharacter, resolveOpponentAvatarPhoto } from '../utils/avatarUtils';
 import { useModalScroll } from '../hooks/useModalScroll';
 
 interface PoolScoreboardModalProps {
@@ -85,8 +85,12 @@ export const PoolScoreboardModal: React.FC<PoolScoreboardModalProps> = ({ isOpen
       }
     }
 
-    const av = getAvatarForPlayer(opp.displayName || opp.playerId);
-    const avPhoto = opp.avatarId ? photoForCharacter(opp.avatarId) : av.photo;
+    const avPhoto = resolveOpponentAvatarPhoto(
+      opp.displayName,
+      opp.playerId,
+      opp.avatarId,
+      opp.isBot,
+    );
     allPlayers.push({
       id: opp.playerId,
       name: opp.displayName,

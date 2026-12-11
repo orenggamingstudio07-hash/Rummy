@@ -154,6 +154,7 @@ public class GamePersistenceService {
                         0,
                         0
                 );
+                doc.setDeckCommitHash(state.getDeckCommitHash());
 
                 gameRepository.save(doc);
                 log.info("[Persistence] Recorded game start for gameId={}", state.getGameId());
@@ -216,6 +217,9 @@ public class GamePersistenceService {
                         totalTurns,
                         durationSeconds
                 );
+                doc.setDeckCommitHash(state.getDeckCommitHash());
+                doc.setDeckRevealSalt(state.getDeckRevealSalt());
+                doc.setInitialDeckOrder(state.getInitialShuffledDeckOrder());
                 gameRepository.save(doc);
 
                 // Insert individual GameResultDocument records and update user profiles

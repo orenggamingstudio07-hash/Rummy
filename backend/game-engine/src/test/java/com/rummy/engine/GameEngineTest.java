@@ -524,4 +524,76 @@ class GameEngineTest {
                     .isTrue();
         }
     }
+
+    @Test
+    @DisplayName("Round-robin 1-by-1 dealing, provably fair SHA-256 commit-reveal, and RNG audit metrics work end-to-end")
+    void testRoundRobinDealingAndProvablyFairCommitReveal() {
+        // Identity SecureRandom keeps deck order predictable so we can assert exact 1-by-1 round-robin dealing
+        java.security.SecureRandom identityShuffle = new java.security.SecureRandom() {
+            @Override
+            public int nextInt(int bound) {
+                return bound - 1;
+            }
+        };
+        Deck knownDeck = Deck.createStandard13CardDeck(identityShuffle);
+        List<CardInstance> expectedOrderTopFirst = new java.util.ArrayList<>(knownDeck.getCardsSnapshot());
+        java.util.Collections.reverse(expectedOrderTopFirst); // deck.draw() pops from end
+
+        // Toss picks seat 1 (Bob) as starting player -> Bob gets first dealt card, alternating Bob/Alice 13 rounds
+        GameEngine deterministicTossEngine = new GameEngine(new java.util.random.RandomGenerator() {
+            @Override
+            public long nextLong() {
+                return 0L;
+            }
+
+            @Override
+            public int nextInt(int bound) {
+                return 1;
+            }
+        }, 0);
+
+        GameState state = new GameState("G_PF", "T_PF", "POINTS_13", "1.0.0", List.of(), knownDeck);
+        Instant now = Instant.now();
+        deterministicTossEngine.process(state, new JoinCommand("j1", "G_PF", "P1", "Alice", 0, false, now), rules);
+        deterministicTossEngine.process(state, new JoinCommand("j2", "G_PF", "P2", "Bob", 1, false, now), rules);
+        deterministicTossEngine.process(state, new ReadyCommand("r1", "G_PF", "P1", now), rules);
+        deterministicTossEngine.process(state, new ReadyCommand("r2", "G_PF", "P2", now), rules);
+
+        long dealsBefore = RngAuditMetrics.global().snapshot().totalDealsShuffled();
+        EngineResult startRes = deterministicTossEngine.process(state, new StartGameCommand("s1", "G_PF", "P1", now), rules);
+        assertThat(startRes.isSuccess()).isTrue();
+
+        GameStartedEvent startedEvent = startRes.events().stream()
+                .filter(GameStartedEvent.class::isInstance)
+                .map(GameStartedEvent.class::cast)
+                .findFirst().orElseThrow();
+
+        // Commit hash is published at start; cutJoker is index 0; Bob gets 1,3,5... and Alice gets 2,4,6...
+        assertThat(startedEvent.deckCommitHash()).isNotNull().hasSize(64);
+        assertThat(state.getCutJoker()).isEqualTo(expectedOrderTopFirst.get(0));
+        List<CardInstance> bobHand = state.requirePlayer("P2").getHandSnapshot();
+        List<CardInstance> aliceHand = state.requirePlayer("P1").getHandSnapshot();
+        for (int round = 0; round < 13; round++) {
+            assertThat(bobHand.get(round)).isEqualTo(expectedOrderTopFirst.get(1 + round * 2));
+            assertThat(aliceHand.get(round)).isEqualTo(expectedOrderTopFirst.get(2 + round * 2));
+        }
+        assertThat(state.topDiscard()).isEqualTo(expectedOrderTopFirst.get(27));
+        assertThat(RngAuditMetrics.global().snapshot().totalDealsShuffled()).isGreaterThan(dealsBefore);
+
+        // On completion, GameFinishedEvent reveals salt & original deck order so commitment verifies to true
+        EngineResult dropRes = deterministicTossEngine.process(state, new DropCommand("d1", "G_PF", "P2", now), rules);
+        assertThat(dropRes.isSuccess()).isTrue();
+        GameFinishedEvent finishedEvent = dropRes.events().stream()
+                .filter(GameFinishedEvent.class::isInstance)
+                .map(GameFinishedEvent.class::cast)
+                .findFirst().orElseThrow();
+
+        assertThat(finishedEvent.deckCommitHash()).isEqualTo(startedEvent.deckCommitHash());
+        assertThat(finishedEvent.deckRevealSalt()).isNotBlank();
+        assertThat(finishedEvent.initialDeckOrder()).hasSize(106);
+        assertThat(ProvablyFairProof.verifyIds(
+                finishedEvent.initialDeckOrder(),
+                finishedEvent.deckRevealSalt(),
+                finishedEvent.deckCommitHash())).isTrue();
+    }
 }

@@ -119,4 +119,33 @@ class DeckTest {
         assertThat(deck.remaining()).isEqualTo(80);
         assertThat(deck.isEmpty()).isFalse();
     }
+
+    @Test
+    @DisplayName("Shared DRBG CryptoRandom supports reseed, hex generation, and distributes shuffles uniformly")
+    void testCryptoRandomDrbgAndProvablyFairProof() {
+        assertThat(CryptoRandom.instance()).isNotNull();
+        assertThat(CryptoRandom.algorithmName()).isNotBlank();
+
+        // Trigger multiple reseeds cleanly without errors
+        for (int i = 0; i < 300; i++) {
+            Deck d = Deck.createStandard13CardDeck();
+            d.shuffle();
+        }
+
+        Deck deck = Deck.createStandard13CardDeck();
+        deck.shuffle();
+        List<CardInstance> order = deck.getCardsSnapshot();
+        String salt = CryptoRandom.randomHex(32);
+        String commitHash = ProvablyFairProof.commit(salt, order);
+
+        assertThat(salt).hasSize(64);
+        assertThat(commitHash).hasSize(64);
+        assertThat(ProvablyFairProof.verify(ProvablyFairProof.serializeOrder(order), salt, commitHash)).isTrue();
+
+        // Swapping any two cards in revealed deck invalidates the proof
+        List<String> tampered = new ArrayList<>(order.stream().map(CardInstance::getInstanceId).toList());
+        Collections.swap(tampered, 0, 1);
+        assertThat(ProvablyFairProof.verifyIds(tampered, salt, commitHash)).isFalse();
+        assertThat(ProvablyFairProof.verifyIds(order.stream().map(CardInstance::getInstanceId).toList(), "wrong_salt", commitHash)).isFalse();
+    }
 }

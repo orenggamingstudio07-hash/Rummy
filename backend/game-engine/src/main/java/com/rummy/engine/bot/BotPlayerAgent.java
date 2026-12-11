@@ -6,6 +6,8 @@ import com.rummy.engine.model.CardInstance;
 import com.rummy.engine.model.PlayerGameView;
 import com.rummy.engine.model.PlayerStatus;
 import com.rummy.engine.model.TurnPhase;
+import com.rummy.engine.rules.CardGroup;
+import com.rummy.engine.rules.GroupType;
 import com.rummy.engine.rules.RummyRules;
 
 import java.time.Instant;
@@ -221,12 +223,7 @@ public final class BotPlayerAgent implements PlayerAgent {
                         return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
                     }
 
-                    // 2. Pure Sequence / Tunnela priority: if open card creates one naturally, pick it immediately!
-                    if (HandEvaluator.doesCardFormPureSequence(topDiscard, view.hand())) {
-                        return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
-                    }
-
-                    // 3. Variants requiring 3 pure sequences (21-Card) vs standard 13-card variants
+                    // 2. Variants requiring 3 pure sequences (21-Card) vs standard 13-card variants
                     int requiredPure = rules != null ? rules.getRequiredPureSequences() : 1;
                     String nextPlayerId = findNextActiveOpponentId(view);
                     boolean denialCandidate = difficulty == BotDifficulty.HARD
@@ -237,18 +234,19 @@ public final class BotPlayerAgent implements PlayerAgent {
                             && isScoreMitigationUrgent(view, cutCard);
 
                     if (requiredPure >= 3) {
-                        int pureCount = HandEvaluator.countPureSequences(view.hand(), cutCard);
-                        int openPts = topDiscard.getCard().points(cutCard);
-                        boolean allowDenialAtTwoPures = denialCandidate && pureCount >= requiredPure - 1 && openPts <= 5;
-                        if ((pureCount >= requiredPure || allowDenialAtTwoPures)
-                                && takingOpenCardPays21(potentialHand, topDiscard, cutCard, denialCandidate, mitigationUrgent)) {
+                        if (takingOpenCardPays21(potentialHand, topDiscard, cutCard, requiredPure, denialCandidate, mitigationUrgent)) {
+                            return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
+                        }
+                    } else if (view.hand().size() < 3) {
+                        // Tiny synthetic hands (< 3 cards) cannot discard after drawing; allow pure trio completion if not duplicated
+                        if (!containsEquivalentCard(view.hand(), topDiscard.getCard())
+                                && HandEvaluator.doesCardFormPureSequence(topDiscard, view.hand())) {
                             return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
                         }
                     } else {
-                        boolean hasPure = HandEvaluator.hasPureSequence(view.hand(), cutCard);
                         boolean rushKnockout = difficulty == BotDifficulty.HARD
                                 && hasComfortablePoolKnockoutWindow(view, rules);
-                        if (takingOpenCardPays(potentialHand, topDiscard, cutCard, hasPure, denialCandidate, mitigationUrgent,
+                        if (takingOpenCardPays(potentialHand, topDiscard, cutCard, denialCandidate, mitigationUrgent,
                                 rushKnockout)) {
                             return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
                         }
@@ -261,46 +259,64 @@ public final class BotPlayerAgent implements PlayerAgent {
     }
 
     /**
-     * Evaluates whether picking the open card improves the hand via meld completion, 2nd sequence/1-away step,
-     * opponent-blocking denial pickup, Pool knockout rush, or deadwood trimming under late-game show threat.
+     * Evaluates whether picking the open card genuinely melds it into the hand (increasing melded copies so duplicates
+     * cannot replace an already-melded twin and unmelded bricks cannot be picked just for point swaps), and whether the
+     * gain clears pure-sequence, 2nd-sequence, 1-away, knockout, denial, mitigation, or standard value thresholds.
      */
     private boolean takingOpenCardPays(
             List<CardInstance> handWithOpenCard,
             CardInstance openCard,
             Card cutCard,
-            boolean hasPure,
             boolean denialCandidate,
             boolean mitigationUrgent,
             boolean rushKnockout
     ) {
         int openIndex = handWithOpenCard.size() - 1;
         if (!HandSolver.fits(handWithOpenCard)) {
-            return hasPure && HandEvaluator.doesCardImproveHand(openCard, handWithOpenCard.subList(0, openIndex), cutCard);
+            List<CardInstance> beforeHand = handWithOpenCard.subList(0, openIndex);
+            return !containsEquivalentCard(beforeHand, openCard.getCard())
+                    && HandEvaluator.hasPureSequence(beforeHand, cutCard)
+                    && HandEvaluator.doesCardImproveHand(openCard, beforeHand, cutCard);
         }
         HandSolver solver = new HandSolver(handWithOpenCard, cutCard);
-        HandSolver.Solution now = solver.solve(solver.without(openIndex));
+        int nowMask = solver.without(openIndex);
+        HandSolver.Solution now = solver.solve(nowMask);
+        int nowMeldedMask = nowMask & ~now.freeMask();
+        int meldedBefore = countMeldedCopies(handWithOpenCard, nowMeldedMask, openCard.getCard());
+
         HandSolver.Solution bestAfter = null;
+        int bestAfterMask = 0;
+        boolean bestMelds = false;
         for (int i = 0; i < handWithOpenCard.size(); i++) {
-            if (i != openIndex) {
-                HandSolver.Solution cand = solver.solve(solver.without(i));
-                if (bestAfter == null || cand.cost() < bestAfter.cost()
-                        || (cand.cost() == bestAfter.cost() && cand.unmeldedCount() < bestAfter.unmeldedCount())) {
-                    bestAfter = cand;
-                }
+            if (i == openIndex) {
+                continue;
+            }
+            int candMask = solver.without(i);
+            HandSolver.Solution cand = solver.solve(candMask);
+            int candMeldedMask = candMask & ~cand.freeMask();
+            boolean candMelds = openCardActivelyMelds(
+                    handWithOpenCard, candMeldedMask, openIndex, openCard.getCard(), meldedBefore);
+            if (isBetter13Candidate(cand, candMelds, bestAfter, bestMelds)) {
+                bestAfter = cand;
+                bestAfterMask = candMask;
+                bestMelds = candMelds;
             }
         }
-        if (bestAfter == null) {
+        if (bestAfter == null || !bestMelds) {
             return false;
         }
         int gain = now.cost() - bestAfter.cost();
         int openPts = openCard.getCard().points(cutCard);
 
-        // Before having any pure sequence, only complete 3-card pures or winning shows rather than exposing 2-card draws
-        if (!hasPure) {
+        // Before holding a pure sequence, pick an open card only if it builds the 1st pure sequence
+        if (!now.hasPure()) {
+            return bestAfter.hasPure() && gain > 0;
+        }
+        if (!bestAfter.hasPure() || (now.hasTwoSequences() && !bestAfter.hasTwoSequences())) {
             return false;
         }
 
-        if (bestAfter.hasPure() && bestAfter.hasTwoSequences()) {
+        if (bestAfter.hasTwoSequences()) {
             if (!now.hasTwoSequences() && gain >= OPEN_CARD_SECOND_SEQ_GAIN) {
                 return true;
             }
@@ -310,6 +326,9 @@ public final class BotPlayerAgent implements PlayerAgent {
             if (rushKnockout && bestAfter.unmeldedCount() <= 3 && gain >= 4) {
                 return true;
             }
+        }
+        if (gain >= OPEN_CARD_SECOND_SEQ_GAIN && isCardInPureGroup(solver.bestGroups(bestAfterMask), openCard, cutCard)) {
+            return true;
         }
         if (denialCandidate && gain >= 2) {
             return true;
@@ -323,10 +342,35 @@ public final class BotPlayerAgent implements PlayerAgent {
         return gain >= requiredGain;
     }
 
+    private static boolean isCardInPureGroup(
+            List<CardGroup> groups,
+            CardInstance targetCard,
+            Card cutCard
+    ) {
+        if (groups == null || targetCard == null) {
+            return false;
+        }
+        String targetId = targetCard.getInstanceId();
+        for (CardGroup g : groups) {
+            boolean containsTarget = false;
+            for (CardInstance ci : g.getCards()) {
+                if (targetId.equals(ci.getInstanceId())) {
+                    containsTarget = true;
+                    break;
+                }
+            }
+            if (containsTarget && HandEvaluator.classifyCandidateGroup(g, cutCard) == GroupType.PURE_SEQUENCE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private boolean takingOpenCardPays21(
             List<CardInstance> handWithOpenCard,
             CardInstance openCard,
             Card cutCard,
+            int requiredPure,
             boolean denialCandidate,
             boolean mitigationUrgent
     ) {
@@ -334,25 +378,131 @@ public final class BotPlayerAgent implements PlayerAgent {
         TwentyOneCardBotSolver solver21 = new TwentyOneCardBotSolver(handWithOpenCard, cutCard);
         TwentyOneCardBotSolver.Evaluation now = solver21.evaluate(solver21.without(openIndex));
         TwentyOneCardBotSolver.Evaluation baseline = solver21.evaluate(solver21.fullMask());
-        int bestCost = Integer.MAX_VALUE;
-        int bestUnmelded = Integer.MAX_VALUE;
+        int meldedBefore = countMeldedCopies(handWithOpenCard, now.usedMask(), openCard.getCard());
+
+        TwentyOneCardBotSolver.Evaluation bestAfter = null;
+        boolean bestMelds = false;
         for (int i = 0; i < handWithOpenCard.size(); i++) {
-            if (i == openIndex) continue;
+            if (i == openIndex) {
+                continue;
+            }
             TwentyOneCardBotSolver.Evaluation cand = solver21.evaluateWithout(i, baseline);
-            if (cand.cost() < bestCost || (cand.cost() == bestCost && cand.unmeldedCount() < bestUnmelded)) {
-                bestCost = cand.cost();
-                bestUnmelded = cand.unmeldedCount();
+            boolean candMelds = openCardActivelyMelds(
+                    handWithOpenCard, cand.usedMask(), openIndex, openCard.getCard(), meldedBefore);
+            if (isBetter21Candidate(cand, candMelds, bestAfter, bestMelds)) {
+                bestAfter = cand;
+                bestMelds = candMelds;
             }
         }
-        int gain = now.cost() - bestCost;
+        if (bestAfter == null || !bestMelds) {
+            return false;
+        }
+        int gain = now.cost() - bestAfter.cost();
         int openPts = openCard.getCard().points(cutCard);
+
+        // Before holding 3 pure sequences/Tunnelas, only pick open cards that increase pure sequence count
+        // (or allow a cheap Set/Impure denial pickup once already at 2 pure sequences).
+        if (now.pureCount() < requiredPure) {
+            if (bestAfter.pureCount() > now.pureCount() && gain > 0) {
+                return true;
+            }
+            boolean allowDenialAtTwoPures = denialCandidate && now.pureCount() >= requiredPure - 1 && openPts <= 5;
+            if (!allowDenialAtTwoPures) {
+                return false;
+            }
+        } else if (bestAfter.pureCount() < requiredPure) {
+            return false;
+        }
+
         if (denialCandidate && gain >= 2) {
             return true;
         }
         if (mitigationUrgent && openPts <= 5 && gain >= 5) {
             return true;
         }
-        return gain >= OPEN_CARD_MIN_GAIN || (bestUnmelded <= 2 && gain >= OPEN_CARD_ONE_AWAY_GAIN);
+        return gain >= OPEN_CARD_MIN_GAIN || (bestAfter.unmeldedCount() <= 2 && gain >= OPEN_CARD_ONE_AWAY_GAIN);
+    }
+
+    private static boolean containsEquivalentCard(List<CardInstance> hand, Card targetCard) {
+        if (targetCard == null || targetCard.isPrintedJoker()) {
+            return false;
+        }
+        for (CardInstance c : hand) {
+            if (!c.isPrintedJoker() && c.getCard().equals(targetCard)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int countMeldedCopies(List<CardInstance> cards, int meldedMask, Card targetCard) {
+        if (targetCard == null || targetCard.isPrintedJoker()) {
+            return 0;
+        }
+        int count = 0;
+        for (int m = meldedMask; m != 0; m &= m - 1) {
+            CardInstance ci = cards.get(Integer.numberOfTrailingZeros(m));
+            if (!ci.isPrintedJoker() && ci.getCard().equals(targetCard)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static boolean openCardActivelyMelds(
+            List<CardInstance> cards,
+            int candMeldedMask,
+            int openIndex,
+            Card openCard,
+            int meldedBefore
+    ) {
+        return (candMeldedMask & (1 << openIndex)) != 0
+                && countMeldedCopies(cards, candMeldedMask, openCard) > meldedBefore;
+    }
+
+    private static boolean isBetter13Candidate(
+            HandSolver.Solution cand,
+            boolean candMelds,
+            HandSolver.Solution bestAfter,
+            boolean bestMelds
+    ) {
+        if (bestAfter == null) {
+            return true;
+        }
+        if (cand.cost() != bestAfter.cost()) {
+            return cand.cost() < bestAfter.cost();
+        }
+        if (cand.unmeldedCount() != bestAfter.unmeldedCount()) {
+            return cand.unmeldedCount() < bestAfter.unmeldedCount();
+        }
+        if (cand.hasPure() != bestAfter.hasPure()) {
+            return cand.hasPure();
+        }
+        if (cand.hasTwoSequences() != bestAfter.hasTwoSequences()) {
+            return cand.hasTwoSequences();
+        }
+        return candMelds && !bestMelds;
+    }
+
+    private static boolean isBetter21Candidate(
+            TwentyOneCardBotSolver.Evaluation cand,
+            boolean candMelds,
+            TwentyOneCardBotSolver.Evaluation bestAfter,
+            boolean bestMelds
+    ) {
+        if (bestAfter == null) {
+            return true;
+        }
+        if (cand.cost() != bestAfter.cost()) {
+            return cand.cost() < bestAfter.cost();
+        }
+        if (cand.unmeldedCount() != bestAfter.unmeldedCount()) {
+            return cand.unmeldedCount() < bestAfter.unmeldedCount();
+        }
+        if (cand.pureCount() != bestAfter.pureCount()) {
+            return cand.pureCount() > bestAfter.pureCount();
+        }
+        return candMelds && !bestMelds;
     }
 
     private GameCommand decideDiscardOrDeclare(PlayerGameView view, Card cutCard, RummyRules rules, String cmdId, Instant now) {

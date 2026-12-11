@@ -26,9 +26,37 @@ public record GameStateSnapshot(
         int dealNumber,
         int dealerSeatIndex,
         String createdAt,
-        String finishedAt) {
+        String finishedAt,
+        String deckCommitHash,
+        String deckRevealSalt,
+        String initialShuffledDeckOrder) {
 
     public static final int CURRENT_VERSION = 1;
+
+    public GameStateSnapshot(
+            int version,
+            String gameId,
+            String tableId,
+            String rulesetId,
+            String rulesetVersion,
+            List<Player> players,
+            List<String> deck,
+            List<String> discardPile,
+            String cutJoker,
+            String finishCard,
+            Turn turn,
+            long sequence,
+            String status,
+            String winnerPlayerId,
+            List<List<String>> winningGroups,
+            int dealNumber,
+            int dealerSeatIndex,
+            String createdAt,
+            String finishedAt) {
+        this(version, gameId, tableId, rulesetId, rulesetVersion, players, deck, discardPile, cutJoker, finishCard,
+                turn, sequence, status, winnerPlayerId, winningGroups, dealNumber, dealerSeatIndex, createdAt,
+                finishedAt, null, null, null);
+    }
 
     public record Player(
             String playerId,

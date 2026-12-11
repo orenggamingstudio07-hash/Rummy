@@ -34,6 +34,9 @@ public final class GameState implements Serializable {
     private Instant dealStartedAt;
     private long dealDurationMs;
     private boolean lastDiscardAuto;
+    private String deckCommitHash;
+    private String deckRevealSalt;
+    private String initialShuffledDeckOrder;
     private final Instant createdAt;
     private Instant finishedAt;
 
@@ -70,7 +73,8 @@ public final class GameState implements Serializable {
               CardInstance cutJoker, CardInstance finishCard, TurnState turnState,
               long sequence, GameStatus status, String winnerPlayerId, List<CardGroup> winningGroups,
               int dealNumber, int dealerSeatIndex, Instant createdAt, Instant finishedAt,
-              Instant showdownDeadline, Map<String, List<CardGroup>> submittedMelds) {
+              Instant showdownDeadline, Map<String, List<CardGroup>> submittedMelds,
+              String deckCommitHash, String deckRevealSalt, String initialShuffledDeckOrder) {
         this.gameId = Objects.requireNonNull(gameId);
         this.tableId = Objects.requireNonNull(tableId);
         this.rulesetId = Objects.requireNonNull(rulesetId);
@@ -91,6 +95,9 @@ public final class GameState implements Serializable {
         this.dealerSeatIndex = dealerSeatIndex;
         this.createdAt = Objects.requireNonNull(createdAt);
         this.finishedAt = finishedAt;
+        this.deckCommitHash = deckCommitHash;
+        this.deckRevealSalt = deckRevealSalt;
+        this.initialShuffledDeckOrder = initialShuffledDeckOrder;
     }
 
     public Optional<PlayerState> getPlayer(String playerId) {
@@ -167,6 +174,9 @@ public final class GameState implements Serializable {
         this.dealStartedAt = null;
         this.dealDurationMs = 0L;
         this.lastDiscardAuto = false;
+        this.deckCommitHash = null;
+        this.deckRevealSalt = null;
+        this.initialShuffledDeckOrder = null;
         this.finishedAt = null;
         this.status = GameStatus.WAITING_FOR_PLAYERS;
         rotateDealer();
@@ -390,6 +400,37 @@ public final class GameState implements Serializable {
 
     public void setLastDiscardAuto(boolean lastDiscardAuto) {
         this.lastDiscardAuto = lastDiscardAuto;
+    }
+
+    public String getDeckCommitHash() {
+        return deckCommitHash;
+    }
+
+    public void setDeckCommitHash(String deckCommitHash) {
+        this.deckCommitHash = deckCommitHash;
+    }
+
+    public String getDeckRevealSalt() {
+        return deckRevealSalt;
+    }
+
+    public void setDeckRevealSalt(String deckRevealSalt) {
+        this.deckRevealSalt = deckRevealSalt;
+    }
+
+    public String getInitialShuffledDeckOrder() {
+        return initialShuffledDeckOrder;
+    }
+
+    public void setInitialShuffledDeckOrder(String initialShuffledDeckOrder) {
+        this.initialShuffledDeckOrder = initialShuffledDeckOrder;
+    }
+
+    public List<String> getInitialDeckOrderList() {
+        if (initialShuffledDeckOrder == null || initialShuffledDeckOrder.isBlank()) {
+            return null;
+        }
+        return List.of(initialShuffledDeckOrder.split(","));
     }
 
     @Override

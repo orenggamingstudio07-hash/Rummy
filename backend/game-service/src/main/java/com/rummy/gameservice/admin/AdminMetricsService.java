@@ -1,5 +1,6 @@
 package com.rummy.gameservice.admin;
 
+import com.rummy.engine.model.RngAuditMetrics;
 import com.rummy.gameservice.actor.TableManager;
 import com.rummy.gameservice.lifecycle.NodeDrainState;
 import com.rummy.gameservice.matchmaking.MatchmakingService;
@@ -96,6 +97,8 @@ public class AdminMetricsService {
         diag.put("availableProcessors", runtime.availableProcessors());
         diag.put("complianceMode", "FREE_PLAY_ONLY");
         diag.put("fairPlayCompliant", true);
+        diag.put("provablyFairEnabled", true);
+        diag.put("rngAudit", RngAuditMetrics.global().snapshot());
 
         return diag;
     }

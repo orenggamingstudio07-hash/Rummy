@@ -382,16 +382,41 @@ export function persistAvatarId(id: string): void {
   }
 }
 
+const MALE_AVATAR_CHARACTERS = AVATAR_CHARACTERS.filter(
+  (c) => c.id !== 'diva' && c.id !== 'ace_queen',
+);
+
+export function isBoyCharacterId(id: string | null | undefined): boolean {
+  return !!id && PLAYER_CHARACTERS.some((c) => c.id === id && c.group === 'boy');
+}
+
 /**
  * Opposite seats use a real photo. Boys and girls are separate pools of 15.
- * The same name always gets the same face, and a boy's name never gets a girl's photo.
+ * The same name always gets the same face, and a boy's name (or maleOnly bot) never gets a girl's photo.
  */
-export function getAvatarForPlayer(identifier?: string | null): AvatarProfile {
+export function getAvatarForPlayer(
+  identifier?: string | null,
+  maleOnly = false,
+): AvatarProfile {
   const id = identifier?.trim() || 'player';
   const hash = hashIdentifier(id);
   const first = id.split(/\s+/)[0]?.toLowerCase() ?? '';
-  const girl = GIRL_FIRST.has(first) || (!BOY_FIRST.has(first) && hash % 2 === 1);
+  const girl = !maleOnly && (GIRL_FIRST.has(first) || (!BOY_FIRST.has(first) && hash % 2 === 1));
   const photos = girl ? GIRL_PHOTOS : BOY_PHOTOS;
-  const character = AVATAR_CHARACTERS[hash % AVATAR_CHARACTERS.length];
+  const pool = maleOnly ? MALE_AVATAR_CHARACTERS : AVATAR_CHARACTERS;
+  const character = pool[hash % pool.length];
   return { ...character, photo: photos[hash % photos.length] };
+}
+
+/** Resolves the display photo for an opponent or scoreboard row, enforcing male avatars for bots. */
+export function resolveOpponentAvatarPhoto(
+  displayName?: string | null,
+  playerId?: string | null,
+  avatarId?: string | null,
+  isBot = false,
+): string {
+  if (avatarId && (!isBot || isBoyCharacterId(avatarId))) {
+    return photoForCharacter(avatarId);
+  }
+  return getAvatarForPlayer(displayName || playerId, isBot).photo ?? BOY_PHOTOS[0];
 }

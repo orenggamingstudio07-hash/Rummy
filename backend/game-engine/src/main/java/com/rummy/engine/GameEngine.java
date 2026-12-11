@@ -10,7 +10,6 @@ import com.rummy.engine.rules.DeclarationValidator;
 import com.rummy.engine.rules.GroupType;
 import com.rummy.engine.rules.RummyRules;
 
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.*;
 import java.util.random.RandomGenerator;
@@ -37,7 +36,7 @@ public final class GameEngine {
     private final int extraTimeSeconds;
 
     public GameEngine() {
-        this(new SecureRandom(), DEFAULT_EXTRA_TIME_SECONDS);
+        this(CryptoRandom.instance(), DEFAULT_EXTRA_TIME_SECONDS);
     }
 
     public GameEngine(RandomGenerator tossRandom, int extraTimeSeconds) {
@@ -123,7 +122,7 @@ public final class GameEngine {
             Deck freshDeck = Deck.createMultiPackDeck(
                     rules.getDeckCount(),
                     rules.getPrintedJokersPerDeck(),
-                    new java.security.SecureRandom());
+                    CryptoRandom.instance());
             state.prepareForNewDeal(freshDeck);
             // Auto-ready seated non-eliminated players for immediate rematch
             for (PlayerState player : state.getPlayers()) {
@@ -150,26 +149,13 @@ public final class GameEngine {
         }
 
         state.setStatus(GameStatus.DEALING);
-        Deck deck = state.getDeck();
-        deck.shuffle();
 
-        // Cut wild joker
-        CardInstance cutJoker = deck.draw();
-        state.setCutJoker(cutJoker);
-
-        // Deal cards only to non-eliminated players
         for (PlayerState player : state.getPlayers()) {
             if (player.getStatus() != PlayerStatus.ELIMINATED) {
-                player.addCards(deck.drawBatch(rules.getCardsPerPlayer()));
                 player.setStatus(PlayerStatus.ACTIVE);
                 player.setExtraTimeSeconds(extraTimeSeconds);
             }
         }
-
-        // Initial face-up discard card
-        CardInstance initialDiscard = deck.draw();
-        state.addToDiscardPile(initialDiscard);
-        state.setLastDiscardAuto(false);
 
         List<PlayerState> activePlayers = state.getPlayers().stream()
                 .filter(p -> p.getStatus() == PlayerStatus.ACTIVE)
@@ -192,8 +178,44 @@ public final class GameEngine {
                     .orElse(activePlayers.get(0));
         }
 
+        Deck deck = state.getDeck();
+        deck.shuffle();
+
+        // Provably fair SHA-256 commit before drawing any card (salt + deck order revealed after completion)
+        String initialDeckSerialized = ProvablyFairProof.serializeOrder(deck.getCardsSnapshot());
+        String revealSalt = CryptoRandom.randomHex(32);
+        String commitHash = ProvablyFairProof.commitSerialized(revealSalt, initialDeckSerialized);
+        state.setDeckCommitHash(commitHash);
+        state.setDeckRevealSalt(revealSalt);
+        state.setInitialShuffledDeckOrder(initialDeckSerialized);
+
+        // Cut wild joker
+        CardInstance cutJoker = deck.draw();
+        state.setCutJoker(cutJoker);
+
+        // Round-robin 1-by-1 dealing clockwise starting from the first player after the dealer
+        int cardsPerPlayer = rules.getCardsPerPlayer();
+        int playerCount = activePlayers.size();
+        int startIdx = activePlayers.indexOf(firstPlayer);
+        for (int round = 0; round < cardsPerPlayer; round++) {
+            for (int offset = 0; offset < playerCount; offset++) {
+                PlayerState recipient = activePlayers.get((startIdx + offset) % playerCount);
+                recipient.addCard(deck.draw());
+            }
+        }
+
+        // Initial face-up discard card
+        CardInstance initialDiscard = deck.draw();
+        state.addToDiscardPile(initialDiscard);
+        state.setLastDiscardAuto(false);
+
+        List<List<CardInstance>> dealtHands = activePlayers.stream()
+                .map(PlayerState::getHandSnapshot)
+                .toList();
+        RngAuditMetrics.global().recordDeal(cutJoker, dealtHands);
+
         // Account for dealing animation so the first player's turn timer starts after card distribution
-        int totalCardsDealt = (int) (state.getPlayers().stream().filter(p -> p.getStatus() == PlayerStatus.ACTIVE).count() * rules.getCardsPerPlayer());
+        int totalCardsDealt = playerCount * cardsPerPlayer;
         long dealDurationMs = Math.max(0, totalCardsDealt - 1) * 120L + 460L + 280L;
         long dealDurationSeconds = (long) Math.ceil(dealDurationMs / 1000.0);
         long firstTurnTimeout = DEFAULT_TURN_TIMEOUT_SECONDS + dealDurationSeconds;
@@ -212,7 +234,7 @@ public final class GameEngine {
                 .toList();
 
         GameStartedEvent event = new GameStartedEvent(eventId, state.getGameId(), seq, cmd.timestamp(),
-                cutJoker, initialDiscard, playerIds, firstPlayer.getPlayerId(), turn.getTurnDeadline());
+                cutJoker, initialDiscard, playerIds, firstPlayer.getPlayerId(), turn.getTurnDeadline(), commitHash);
 
         return EngineResult.success(state, List.of(event));
     }
@@ -488,7 +510,8 @@ public final class GameEngine {
         long finishSeq = state.nextSequence();
         String finishEventId = UUID.randomUUID().toString();
         previousEvents.add(new GameFinishedEvent(finishEventId, state.getGameId(), finishSeq, timestamp,
-                state.getWinnerPlayerId(), scoreMap));
+                state.getWinnerPlayerId(), scoreMap,
+                state.getDeckCommitHash(), state.getDeckRevealSalt(), state.getInitialDeckOrderList()));
 
         return EngineResult.success(state, previousEvents);
     }
@@ -658,6 +681,7 @@ public final class GameEngine {
             state.clearDiscardPile();
             state.getDeck().recycleDiscardPile(recyclePile);
             state.addToDiscardPile(topDiscard);
+            RngAuditMetrics.global().recordRecycleShuffle();
         }
         return state.getDeck().draw();
     }
@@ -737,7 +761,8 @@ public final class GameEngine {
         long finishSeq = state.nextSequence();
         String finishEventId = UUID.randomUUID().toString();
         events.add(new GameFinishedEvent(finishEventId, state.getGameId(), finishSeq, timestamp,
-                winner.getPlayerId(), scoreMap));
+                winner.getPlayerId(), scoreMap,
+                state.getDeckCommitHash(), state.getDeckRevealSalt(), state.getInitialDeckOrderList()));
 
         return EngineResult.success(state, events);
     }

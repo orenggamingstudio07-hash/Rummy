@@ -17,7 +17,7 @@ public final class Deck {
 
     public Deck(List<CardInstance> cards, SecureRandom secureRandom) {
         this.cards = new ArrayList<>(Objects.requireNonNull(cards, "cards must not be null"));
-        this.secureRandom = secureRandom != null ? secureRandom : new SecureRandom();
+        this.secureRandom = secureRandom != null ? secureRandom : CryptoRandom.instance();
     }
 
     /**
@@ -25,7 +25,7 @@ public final class Deck {
      * 2 decks x 52 standard cards + 1 printed joker per deck = 106 cards.
      */
     public static Deck createStandard13CardDeck() {
-        return createMultiPackDeck(2, 1, new SecureRandom());
+        return createMultiPackDeck(2, 1, CryptoRandom.instance());
     }
 
     /**
@@ -33,6 +33,13 @@ public final class Deck {
      */
     public static Deck createStandard13CardDeck(SecureRandom secureRandom) {
         return createMultiPackDeck(2, 1, secureRandom);
+    }
+
+    /**
+     * Factory for multi-pack decks using the shared DRBG CSPRNG.
+     */
+    public static Deck createMultiPackDeck(int deckCount, int jokersPerDeck) {
+        return createMultiPackDeck(deckCount, jokersPerDeck, CryptoRandom.instance());
     }
 
     /**
@@ -75,6 +82,7 @@ public final class Deck {
      * Never uses Math.random() or non-cryptographic RNGs.
      */
     public void shuffle() {
+        CryptoRandom.maybeReseed(secureRandom);
         int n = cards.size();
         for (int i = n - 1; i > 0; i--) {
             int j = secureRandom.nextInt(i + 1);

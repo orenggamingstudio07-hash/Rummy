@@ -2,6 +2,7 @@ package com.rummy.gameservice.actor;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.rummy.engine.GameEngine;
+import com.rummy.engine.model.CryptoRandom;
 import com.rummy.engine.model.Deck;
 import com.rummy.engine.model.GameState;
 import com.rummy.engine.model.GameStateSnapshots;
@@ -20,7 +21,6 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
-import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -95,7 +95,7 @@ public class TableManager {
         return tables.computeIfAbsent(tableId, id -> {
             RummyRules activeRules = rules != null ? rules : new PointsRummyRules();
             String gameId = "G_" + UUID.randomUUID().toString().substring(0, 8);
-            Deck deck = Deck.createMultiPackDeck(activeRules.getDeckCount(), activeRules.getPrintedJokersPerDeck(), new SecureRandom());
+            Deck deck = Deck.createMultiPackDeck(activeRules.getDeckCount(), activeRules.getPrintedJokersPerDeck(), CryptoRandom.instance());
             GameState initialState = new GameState(gameId, id, activeRules.getRulesetId(),
                     activeRules.getRulesetVersion(), List.of(), deck);
 

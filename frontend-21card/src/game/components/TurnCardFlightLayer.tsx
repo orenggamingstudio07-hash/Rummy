@@ -130,6 +130,10 @@ export const TurnCardFlightLayer: React.FC<TurnCardFlightLayerProps> = ({
     prevViewRef.current = gameState;
 
     if (!gameState || gameState.gameStatus !== 'IN_PROGRESS') {
+      timeoutsRef.current.forEach((t) => window.clearTimeout(t));
+      timeoutsRef.current.clear();
+      rafsRef.current.forEach((r) => window.cancelAnimationFrame(r));
+      rafsRef.current.clear();
       if (useGameStore.getState().pendingDiscardOverlay) {
         useGameStore.getState().setPendingDiscardOverlay(null);
       }

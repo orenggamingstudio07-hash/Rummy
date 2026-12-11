@@ -1,5 +1,5 @@
 import type { CardInstance } from '../types/game';
-import { resolveCardVoiceSlug, VOICE_EXTRA_SLUGS } from '../utils/cardVoice';
+import { resolveCardVoiceSlug, resolveVoiceClipUrl, VOICE_EXTRA_SLUGS } from '../utils/cardVoice';
 
 /**
  * Lightweight Web Audio + sample sound engine with casino SFX and voice callouts.
@@ -74,6 +74,7 @@ class SoundEngine {
   private activeVoiceAudio: HTMLAudioElement | null = null;
   private activeVoiceBusy = false;
   private activeVoiceOnEnded: (() => void) | null = null;
+  private activeVoiceSlug: string | null = null;
   private declareVoiceActive = false;
   private voiceQueue: Array<{ slug: string; volume: number; onPlay?: () => void }> = [];
   private voiceToken = 0;
@@ -157,6 +158,7 @@ class SoundEngine {
   private finishActiveVoiceCallback(): void {
     const cb = this.activeVoiceOnEnded;
     this.activeVoiceOnEnded = null;
+    this.activeVoiceSlug = null;
     this.declareVoiceActive = false;
     if (cb) {
       try {
@@ -168,6 +170,7 @@ class SoundEngine {
   }
 
   private stopActiveVoice(clearQueue = true): void {
+    this.voiceToken++;
     this.activeVoiceBusy = false;
     if (clearQueue) {
       this.voiceQueue = [];
@@ -209,7 +212,7 @@ class SoundEngine {
     const pending = this.voiceLoading.get(slug);
     if (pending) return pending;
 
-    const task = fetch(`/sounds/voice/${encodeURIComponent(slug)}.mp3`)
+    const task = fetch(resolveVoiceClipUrl(slug))
       .then((resp) => (resp.ok ? resp.arrayBuffer() : null))
       .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
       .then((decoded) => {
@@ -337,14 +340,57 @@ class SoundEngine {
     this.queueVoiceClip('auto_play', 0.88);
   }
 
+  /** Eagerly fetch and decode the waiting-room welcome WAV so playback starts without fetch lag. */
+  preloadArenaWelcome(): void {
+    if (this.muted || !this.voiceEnabled || typeof window === 'undefined') return;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    void this.loadVoiceBuffer('arena_welcome', ctx);
+  }
+
+  /** Play the waiting-room welcome voice once AudioContext is ready/unlocked. */
+  playArenaWelcome(): boolean {
+    if (this.muted || !this.voiceEnabled || typeof window === 'undefined') {
+      return false;
+    }
+    const ctx = this.ensureCtx();
+    if (ctx && ctx.state !== 'running') {
+      void ctx.resume().catch(() => {
+        this.unlocked = false;
+      });
+      if (!this.unlocked) {
+        return false;
+      }
+    }
+    // Skip ~95ms of leading digital silence in arena_welcome.wav so speech begins immediately.
+    this.playVoiceClip('arena_welcome', 0.86, true, undefined, 0.095);
+    return true;
+  }
+
+  /** Stop the waiting-room welcome voice cleanly if it is currently playing or queued. */
+  stopArenaWelcome(): void {
+    if (this.activeVoiceSlug === 'arena_welcome') {
+      this.stopActiveVoice();
+    } else if (this.voiceQueue.length > 0) {
+      this.voiceQueue = this.voiceQueue.filter((item) => item.slug !== 'arena_welcome');
+    }
+  }
+
   /** Play a pre-recorded dealer voice clip cleanly (optionally clearing pending queued clips). */
-  playVoiceClip(slug: string, volume = 0.74, clearQueue = true, onEnded?: () => void): void {
+  playVoiceClip(
+    slug: string,
+    volume = 0.74,
+    clearQueue = true,
+    onEnded?: () => void,
+    startOffsetSec = 0
+  ): void {
     let settled = false;
     const notifyEnded = () => {
       if (settled) return;
       settled = true;
       if (this.activeVoiceOnEnded === notifyEnded) {
         this.activeVoiceOnEnded = null;
+        this.activeVoiceSlug = null;
         this.declareVoiceActive = false;
       }
       onEnded?.();
@@ -356,6 +402,7 @@ class SoundEngine {
     }
     this.stopActiveVoice(clearQueue);
     this.activeVoiceOnEnded = notifyEnded;
+    this.activeVoiceSlug = slug;
     this.declareVoiceActive = slug === 'valid_show' || slug === 'wrong_show';
 
     const token = ++this.voiceToken;
@@ -363,10 +410,10 @@ class SoundEngine {
     const ctx = this.ensureCtx();
 
     if (ctx) {
-      if (ctx.state === 'suspended') void ctx.resume();
+      if (ctx.state !== 'running') void ctx.resume().catch(() => {});
       const cached = this.voiceBuffers.get(slug);
       if (cached) {
-        const src = this.playBuffer(cached, { volume });
+        const src = this.playBuffer(cached, { volume, offsetSec: startOffsetSec });
         if (src) {
           this.activeVoiceSource = src;
           src.onended = () => {
@@ -394,7 +441,7 @@ class SoundEngine {
           }
           return;
         }
-        const src = this.playBuffer(decoded, { volume });
+        const src = this.playBuffer(decoded, { volume, offsetSec: startOffsetSec });
         if (src) {
           this.activeVoiceSource = src;
           src.onended = () => {
@@ -416,8 +463,21 @@ class SoundEngine {
 
     if (typeof Audio !== 'undefined') {
       try {
-        const audio = new Audio(`/sounds/voice/${encodeURIComponent(slug)}.mp3`);
+        const audio = new Audio(resolveVoiceClipUrl(slug));
         audio.volume = Math.max(0, Math.min(1, volume));
+        if (startOffsetSec > 0) {
+          const applyOffset = () => {
+            try {
+              if (audio.readyState >= 1 && (!Number.isFinite(audio.duration) || startOffsetSec < audio.duration)) {
+                audio.currentTime = startOffsetSec;
+              }
+            } catch {
+              // ignore seek errors before metadata is ready
+            }
+          };
+          audio.addEventListener('loadedmetadata', applyOffset, { once: true });
+          applyOffset();
+        }
         this.activeVoiceAudio = audio;
         const finishAudio = () => {
           if (this.activeVoiceAudio === audio) this.activeVoiceAudio = null;
@@ -452,32 +512,35 @@ class SoundEngine {
     }
   }
 
-  /** Call on first user gesture so browsers allow audio. */
+  /** Call on first user gesture (or subsequent play actions) so browsers keep audio active. */
   unlock(): void {
-    if (this.unlocked) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
-    if (ctx.state === 'suspended') {
-      void ctx.resume();
+    if (ctx.state !== 'running') {
+      void ctx.resume().catch(() => {});
     }
-    // Silent blip to unlock
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    gain.gain.value = 0.0001;
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.01);
-    this.unlocked = true;
+    if (!this.unlocked) {
+      // Silent blip to unlock
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.01);
+      this.unlocked = true;
+    }
 
     this.preloadSamples();
+    this.preloadArenaWelcome();
   }
 
   /** Preload realistic casino card audio buffers */
   private preloadSamples(): void {
-    if (this.samplesLoading || this.sampleBuffers.size > 0) return;
     const ctx = this.ensureCtx();
     if (!ctx) return;
+    this.preloadArenaWelcome();
+    if (this.samplesLoading || this.sampleBuffers.size > 0) return;
     this.samplesLoading = true;
 
     const loadEntry = async (key: string, urls: readonly string[]) => {
@@ -585,7 +648,7 @@ class SoundEngine {
 
   private playBuffer(
     buffer: AudioBuffer,
-    opts: { playbackRate?: number; volume?: number } = {}
+    opts: { playbackRate?: number; volume?: number; offsetSec?: number } = {}
   ): AudioBufferSourceNode | null {
     if (!this.ctx) return null;
     const src = this.ctx.createBufferSource();
@@ -597,7 +660,14 @@ class SoundEngine {
     gain.gain.value = Math.max(0, Math.min(1, opts.volume ?? 0.7));
     src.connect(gain);
     gain.connect(this.ctx.destination);
-    src.start();
+    const offset =
+      typeof opts.offsetSec === 'number' &&
+      Number.isFinite(opts.offsetSec) &&
+      opts.offsetSec > 0 &&
+      opts.offsetSec < buffer.duration
+        ? opts.offsetSec
+        : 0;
+    src.start(0, offset);
     return src;
   }
 

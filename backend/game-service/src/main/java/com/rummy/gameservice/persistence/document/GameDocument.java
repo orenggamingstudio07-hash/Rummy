@@ -40,6 +40,12 @@ public class GameDocument {
 
     private long durationSeconds;
 
+    private String deckCommitHash;
+
+    private String deckRevealSalt;
+
+    private String initialDeckOrder;
+
     public GameDocument() {}
 
     public GameDocument(String gameId,
@@ -121,4 +127,13 @@ public class GameDocument {
 
     public long getDurationSeconds() { return durationSeconds; }
     public void setDurationSeconds(long durationSeconds) { this.durationSeconds = durationSeconds; }
+
+    public String getDeckCommitHash() { return deckCommitHash; }
+    public void setDeckCommitHash(String deckCommitHash) { this.deckCommitHash = deckCommitHash; }
+
+    public String getDeckRevealSalt() { return deckRevealSalt; }
+    public void setDeckRevealSalt(String deckRevealSalt) { this.deckRevealSalt = deckRevealSalt; }
+
+    public String getInitialDeckOrder() { return initialDeckOrder; }
+    public void setInitialDeckOrder(String initialDeckOrder) { this.initialDeckOrder = initialDeckOrder; }
 }

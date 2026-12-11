@@ -240,6 +240,9 @@ export const GameBoard: React.FC = () => {
     return () => {
       useGameStore.getState().setDealInProgress(false);
       clearDeclareFeedback();
+      // Reset played-key guard across StrictMode unmount/remount so cached audio replays cleanly.
+      welcomePlayedTableRef.current = null;
+      soundEngine.stopArenaWelcome();
     };
   }, []);
 
@@ -392,6 +395,48 @@ export const GameBoard: React.FC = () => {
   const [arrivalNotice, setArrivalNotice] = useState<string | null>(null);
   const [waitSeconds, setWaitSeconds] = useState(15);
   const seenOpponents = useRef<Set<string> | null>(null);
+  const welcomePlayedTableRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const tableKey = gameState?.tableId;
+    const gameKey = gameState?.gameId ?? '';
+    const status = gameState?.gameStatus;
+    if (!tableKey || status !== 'WAITING_FOR_PLAYERS') {
+      welcomePlayedTableRef.current = null;
+      if (!tableKey || status === 'COMPLETED') {
+        soundEngine.stopArenaWelcome();
+      }
+      return;
+    }
+    const waitRoundKey = `${tableKey}:${gameKey}`;
+    if (welcomePlayedTableRef.current === waitRoundKey) return;
+    if (soundEngine.isMuted() || !soundEngine.isVoiceEnabled()) return;
+
+    const tryPlayWelcome = () => {
+      if (welcomePlayedTableRef.current === waitRoundKey) return true;
+      if (soundEngine.playArenaWelcome()) {
+        welcomePlayedTableRef.current = waitRoundKey;
+        return true;
+      }
+      return false;
+    };
+
+    if (tryPlayWelcome()) return;
+
+    const onFirstGesture = () => {
+      soundEngine.unlock();
+      if (tryPlayWelcome()) {
+        window.removeEventListener('pointerdown', onFirstGesture);
+        window.removeEventListener('keydown', onFirstGesture);
+      }
+    };
+    window.addEventListener('pointerdown', onFirstGesture);
+    window.addEventListener('keydown', onFirstGesture);
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+    };
+  }, [gameState?.tableId, gameState?.gameId, gameState?.gameStatus]);
 
   const serverWaitSec = gameState?.waitSecondsRemaining;
   useEffect(() => {
@@ -867,7 +912,7 @@ export const GameBoard: React.FC = () => {
               setDealMaxStartAtMs(null);
               setDealEndsAtMs(null);
               if (useGameStore.getState().gameState?.isMyTurn) {
-                soundEngine.play('turn');
+                soundEngine.playTurnPrompt(true);
               }
             }}
           />

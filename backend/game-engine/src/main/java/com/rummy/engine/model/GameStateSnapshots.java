@@ -3,7 +3,6 @@ package com.rummy.engine.model;
 import com.rummy.engine.model.snapshot.GameStateSnapshot;
 import com.rummy.engine.rules.CardGroup;
 
-import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -64,7 +63,8 @@ public final class GameStateSnapshots {
                 turn,
                 s.getSequence(), s.getStatus().name(), s.getWinnerPlayerId(), winningGroups,
                 s.getDealNumber(), s.getDealerSeatIndex(),
-                instant(s.getCreatedAt()), instant(s.getFinishedAt()));
+                instant(s.getCreatedAt()), instant(s.getFinishedAt()),
+                s.getDeckCommitHash(), s.getDeckRevealSalt(), s.getInitialShuffledDeckOrder());
     }
 
     public static GameState restore(GameStateSnapshot snap) {
@@ -93,13 +93,14 @@ public final class GameStateSnapshots {
         return new GameState(
                 snap.gameId(), snap.tableId(), snap.rulesetId(), snap.rulesetVersion(),
                 players,
-                new Deck(cards(snap.deck()), new SecureRandom()),
+                new Deck(cards(snap.deck()), CryptoRandom.instance()),
                 cards(snap.discardPile()),
                 card(snap.cutJoker()), card(snap.finishCard()),
                 turn,
                 snap.sequence(), GameStatus.valueOf(snap.status()), snap.winnerPlayerId(), winningGroups,
                 snap.dealNumber(), snap.dealerSeatIndex(),
-                instant(snap.createdAt()), instant(snap.finishedAt()), null, null);
+                instant(snap.createdAt()), instant(snap.finishedAt()), null, null,
+                snap.deckCommitHash(), snap.deckRevealSalt(), snap.initialShuffledDeckOrder());
     }
 
     private static String instant(Instant instant) {

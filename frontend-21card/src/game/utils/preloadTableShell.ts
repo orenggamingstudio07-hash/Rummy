@@ -4,6 +4,8 @@
  * Fetched during matchmaking so the felt is already cached when the table opens.
  * Does not join a table or request any game state.
  */
+import { soundEngine } from '../audio/soundEngine';
+
 export type TableBoardTheme = 'royal' | 'points' | 'pool' | 'deals' | '21card';
 
 export interface TableBoardAsset {
@@ -28,11 +30,15 @@ export function resolveTableBoardTheme(
   return DEFAULT_BOARD_ASSET;
 }
 
-/** Preloads public table art assets; accepts optional legacy hints without changing assets. */
+/** Preloads public table art, board chunk, and waiting-room welcome voice before table entry. */
 export function preloadTableShell(
   _rulesetId?: string | null,
   _isScheduledTournament = false,
 ): void {
+  if (typeof window !== 'undefined') {
+    soundEngine.preloadArenaWelcome();
+    void import('../components/GameBoard');
+  }
   if (typeof Image === 'undefined') return;
   for (const src of TABLE_SHELL_IMAGES) {
     const img = new Image();

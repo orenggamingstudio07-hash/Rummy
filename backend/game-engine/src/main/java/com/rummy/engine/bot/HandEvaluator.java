@@ -2,6 +2,8 @@ package com.rummy.engine.bot;
 
 import com.rummy.engine.model.Card;
 import com.rummy.engine.model.CardInstance;
+import com.rummy.engine.model.Rank;
+import com.rummy.engine.model.Suit;
 import com.rummy.engine.rules.*;
 
 import java.util.*;
@@ -863,7 +865,8 @@ public final class HandEvaluator {
 
     /**
      * Turn-1 smart first drop: cuts losses at 20 points on crowded tables (4+ players) when dealt
-     * zero pure sequences, zero jokers, high deadwood (>= 65 pts), and at most one suited run connector.
+     * zero pure sequences, zero jokers, high deadwood (>= 65 pts), at most one suited run connector,
+     * and at most two candidate same-rank set draws.
      * Never drops at heads-up/3-player tables, Deals games, or when a drop causes Pool elimination.
      */
     public static boolean shouldTakeFirstDrop(
@@ -934,7 +937,30 @@ public final class HandEvaluator {
             return false;
         }
         int[] connectors = countSuitedRunConnectors(hand);
-        return connectors[0] <= 1 && connectors[1] <= 2;
+        int setDraws = countDistinctSetDraws(hand);
+        return connectors[0] <= 1 && connectors[1] <= 2 && setDraws <= 2;
+    }
+
+    /**
+     * Counts candidate same-rank set pairings across distinct suits (excluding printed jokers).
+     * Each rank with k distinct suits contributes k - 1 draws (1 for a pair, 2 for a complete 3-suit set).
+     */
+    private static int countDistinctSetDraws(List<CardInstance> hand) {
+        Map<Rank, Set<Suit>> suitsByRank = new EnumMap<>(Rank.class);
+        for (CardInstance ci : hand) {
+            if (ci.isPrintedJoker() || ci.getCard().suit() == null || ci.getCard().rank() == null) {
+                continue;
+            }
+            suitsByRank.computeIfAbsent(ci.getCard().rank(), r -> EnumSet.noneOf(Suit.class))
+                    .add(ci.getCard().suit());
+        }
+        int draws = 0;
+        for (Set<Suit> suits : suitsByRank.values()) {
+            if (suits.size() >= 2) {
+                draws += suits.size() - 1;
+            }
+        }
+        return draws;
     }
 
     /** Returns {@code [consecutiveSuitedPairs, totalConsecutiveAndOneGapSuitedPairs]}. */

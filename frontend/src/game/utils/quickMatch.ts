@@ -113,6 +113,7 @@ export async function startQuickMatchFromTable(options: QuickMatchOptions): Prom
     useGameStore.getState().setTableTransitionMessage(
       options.mode === 'change-table' ? 'Changing table…' : 'Starting next game…',
     );
+    soundEngine.unlock();
     preloadTableShell(rulesetId);
     soundEngine.play('match');
 

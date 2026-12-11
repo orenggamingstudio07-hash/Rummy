@@ -453,6 +453,7 @@ public final class TableActor {
 
         String botId = "BOT_" + UUID.randomUUID().toString().substring(0, 8);
         String botName = IndianBotNames.nextUnique(usedNames);
+        String botAvatarId = IndianBotNames.boyAvatarFor(botName);
         registerBot(botId, botName, BotDifficulty.HARD);
         Instant now = Instant.now();
         processCommand(new JoinCommand(
@@ -462,7 +463,8 @@ public final class TableActor {
                 botName,
                 freeSeat,
                 true,
-                now
+                now,
+                botAvatarId
         ), "LOBBY_BOT_JOIN");
         processCommand(new ReadyCommand(
                 UUID.randomUUID().toString(),
@@ -605,7 +607,7 @@ public final class TableActor {
         // 1. Broadcast individual game events, persist, and stream to Kafka
         for (GameEvent event : result.events()) {
             if (!fastForwarding) {
-                broadcastMessage(WsServerMessage.of("GAME_EVENT", requestId, tableId, event.sequence(), event));
+                broadcastGameEvent(requestId, event);
             }
             if (eventProducer != null) {
                 eventProducer.publishGameEvent(state.getGameId(), event);
@@ -1038,7 +1040,42 @@ public final class TableActor {
         }
     }
 
+    private void broadcastGameEvent(String requestId, GameEvent event) {
+        if (event instanceof com.rummy.engine.event.CardDrawnEvent drawn
+                && drawn.source() == DrawSource.CLOSED_DECK
+                && drawn.drawnCard() != null) {
+            com.rummy.engine.event.CardDrawnEvent redacted = new com.rummy.engine.event.CardDrawnEvent(
+                    drawn.eventId(), drawn.gameId(), drawn.sequence(), drawn.timestamp(),
+                    drawn.playerId(), drawn.source(), null, drawn.newHandSize());
+            sendToPlayer(drawn.playerId(), WsServerMessage.of("GAME_EVENT", requestId, tableId, event.sequence(), drawn));
+            broadcastMessageExcept(WsServerMessage.of("GAME_EVENT", requestId, tableId, event.sequence(), redacted),
+                    drawn.playerId());
+            return;
+        }
+        broadcastMessage(WsServerMessage.of("GAME_EVENT", requestId, tableId, event.sequence(), event));
+    }
+
+    private void sendToPlayer(String playerId, WsServerMessage message) {
+        if (playerId == null) {
+            return;
+        }
+        WebSocketSession session = sessions.get(playerId);
+        if (session == null || !session.isOpen()) {
+            return;
+        }
+        try {
+            SessionOutbox.send(session, objectMapper.writeValueAsString(message));
+        } catch (IOException e) {
+            log.error("[TableActor:{}] Failed to serialize event {} for player {}: {}",
+                    tableId, message.type(), playerId, e.getMessage());
+        }
+    }
+
     private void broadcastMessage(WsServerMessage message) {
+        broadcastMessageExcept(message, null);
+    }
+
+    private void broadcastMessageExcept(WsServerMessage message, String excludedPlayerId) {
         TextMessage textMessage;
         try {
             textMessage = new TextMessage(objectMapper.writeValueAsString(message));
@@ -1046,7 +1083,11 @@ public final class TableActor {
             log.error("[TableActor:{}] Failed to serialize broadcast {}: {}", tableId, message.type(), e.getMessage());
             return;
         }
-        for (WebSocketSession session : sessions.values()) {
+        for (Map.Entry<String, WebSocketSession> entry : sessions.entrySet()) {
+            if (excludedPlayerId != null && excludedPlayerId.equals(entry.getKey())) {
+                continue;
+            }
+            WebSocketSession session = entry.getValue();
             if (session != null && session.isOpen()) {
                 SessionOutbox.send(session, textMessage);
             }
@@ -1419,6 +1460,7 @@ public final class TableActor {
 
                     String botId = "BOT_" + UUID.randomUUID().toString().substring(0, 4);
                     String botName = IndianBotNames.nextUnique(usedNames);
+                    String botAvatarId = IndianBotNames.boyAvatarFor(botName);
                     registerBot(botId, botName, BotDifficulty.HARD);
 
                     processCommand(new JoinCommand(
@@ -1428,7 +1470,8 @@ public final class TableActor {
                             botName,
                             freeSeat,
                             true,
-                            Instant.now()
+                            Instant.now(),
+                            botAvatarId
                     ), "FALLBACK_BOT_JOIN");
 
                     processCommand(new ReadyCommand(
@@ -1739,7 +1782,7 @@ public final class TableActor {
         Deck freshDeck = Deck.createMultiPackDeck(
                 rules.getDeckCount(),
                 rules.getPrintedJokersPerDeck(),
-                new java.security.SecureRandom()
+                CryptoRandom.instance()
         );
         state.prepareForNewDeal(freshDeck);
 

@@ -508,4 +508,81 @@ class TableActorTest {
             dealsActor.destroy();
         }
     }
+
+    @Test
+    @DisplayName("Closed-deck CardDrawnEvent hides drawnCard from opponents over WebSocket while open-pile draws stay visible")
+    void closedDeckDrawRedactedForOpponentsOverWebSocket() throws Exception {
+        java.util.List<com.fasterxml.jackson.databind.JsonNode> aliceFrames = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.List<com.fasterxml.jackson.databind.JsonNode> bobFrames = new java.util.concurrent.CopyOnWriteArrayList<>();
+        WebSocketSession aliceSession = recordingSession(aliceFrames);
+        WebSocketSession bobSession = recordingSession(bobFrames);
+
+        Instant now = Instant.now();
+        tableActor.processCommand(new JoinCommand("j1", "G_TEST", "ALICE", "Alice", 0, false, now), "r1");
+        tableActor.processCommand(new JoinCommand("j2", "G_TEST", "BOB", "Bob", 1, false, now), "r2");
+        tableActor.registerSession("ALICE", aliceSession);
+        tableActor.registerSession("BOB", bobSession);
+        tableActor.processCommand(new ReadyCommand("rd1", "G_TEST", "ALICE", now), "r3");
+        tableActor.processCommand(new ReadyCommand("rd2", "G_TEST", "BOB", now), "r4");
+        tableActor.processCommand(new StartGameCommand("st1", "G_TEST", "ALICE", now), "r5");
+
+        String firstPlayer = tableActor.getState().getTurnState().getCurrentPlayerId();
+        String otherPlayer = "ALICE".equals(firstPlayer) ? "BOB" : "ALICE";
+        java.util.List<com.fasterxml.jackson.databind.JsonNode> firstFrames = "ALICE".equals(firstPlayer) ? aliceFrames : bobFrames;
+        java.util.List<com.fasterxml.jackson.databind.JsonNode> otherFrames = "ALICE".equals(firstPlayer) ? bobFrames : aliceFrames;
+
+        // First player draws from CLOSED_DECK -> drawer sees drawnCard, opponent gets drawnCard = null
+        tableActor.processCommand(new DrawCommand("dr1", "G_TEST", firstPlayer, DrawSource.CLOSED_DECK, now), "req-draw-closed");
+
+        com.fasterxml.jackson.databind.JsonNode drawerClosedEvt = awaitGameEvent(firstFrames, "req-draw-closed");
+        assertThat(drawerClosedEvt.path("payload").path("source").asText()).isEqualTo("CLOSED_DECK");
+        assertThat(drawerClosedEvt.path("payload").path("drawnCard").isObject()).isTrue();
+
+        com.fasterxml.jackson.databind.JsonNode opponentClosedEvt = awaitGameEvent(otherFrames, "req-draw-closed");
+        assertThat(opponentClosedEvt.path("payload").path("source").asText()).isEqualTo("CLOSED_DECK");
+        assertThat(opponentClosedEvt.path("payload").path("newHandSize").asInt()).isEqualTo(14);
+        assertThat(opponentClosedEvt.path("payload").path("drawnCard").isNull()).isTrue();
+
+        // First player discards a non-joker card, then second player draws it from DISCARD_PILE -> public open draw remains visible
+        Card cut = tableActor.getState().getCutJoker() != null ? tableActor.getState().getCutJoker().getCard() : null;
+        CardInstance toDiscard = tableActor.getState().requirePlayer(firstPlayer).getHandSnapshot().stream()
+                .filter(c -> !c.isPrintedJoker() && (cut == null || !c.getCard().isWildJoker(cut)))
+                .findFirst().orElseThrow();
+        tableActor.processCommand(new DiscardCommand("dc1", "G_TEST", firstPlayer, toDiscard.getInstanceId(), now), "req-disc");
+        tableActor.processCommand(new DrawCommand("dr2", "G_TEST", otherPlayer, DrawSource.DISCARD_PILE, now), "req-draw-open");
+
+        com.fasterxml.jackson.databind.JsonNode openEvtForFirst = awaitGameEvent(firstFrames, "req-draw-open");
+        assertThat(openEvtForFirst.path("payload").path("source").asText()).isEqualTo("DISCARD_PILE");
+        assertThat(openEvtForFirst.path("payload").path("drawnCard").path("instanceId").asText()).isEqualTo(toDiscard.getInstanceId());
+    }
+
+    private WebSocketSession recordingSession(java.util.List<com.fasterxml.jackson.databind.JsonNode> frames) throws Exception {
+        WebSocketSession session = mock(WebSocketSession.class);
+        when(session.isOpen()).thenReturn(true);
+        java.util.Map<String, Object> attrs = new java.util.concurrent.ConcurrentHashMap<>();
+        when(session.getAttributes()).thenReturn(attrs);
+        org.mockito.Mockito.doAnswer(inv -> {
+            TextMessage msg = inv.getArgument(0);
+            frames.add(objectMapper.readTree(msg.getPayload()));
+            return null;
+        }).when(session).sendMessage(any(TextMessage.class));
+        return session;
+    }
+
+    private static com.fasterxml.jackson.databind.JsonNode awaitGameEvent(
+            java.util.List<com.fasterxml.jackson.databind.JsonNode> frames,
+            String requestId
+    ) throws InterruptedException {
+        long deadline = System.currentTimeMillis() + 2500L;
+        while (System.currentTimeMillis() < deadline) {
+            for (com.fasterxml.jackson.databind.JsonNode n : frames) {
+                if ("GAME_EVENT".equals(n.path("type").asText())
+                        && requestId.equals(n.path("requestId").asText())) {
+                    return n;
+                }
+            }
+            Thread.sleep(10L);
+        }
+        throw new AssertionError("Timed out waiting for GAME_EVENT with requestId=" + requestId + "; captured=" + frames);
+    }
 }

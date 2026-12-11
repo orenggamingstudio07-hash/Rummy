@@ -2,7 +2,7 @@ import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import type { OpponentView } from '../types/game';
 import { TurnTimerRing } from './TurnTimerRing';
-import { getAvatarForPlayer, photoForCharacter } from '../utils/avatarUtils';
+import { getAvatarForPlayer, resolveOpponentAvatarPhoto } from '../utils/avatarUtils';
 import { UserPlus } from 'lucide-react';
 import { useGameStore } from '../store/useGameStore';
 
@@ -174,8 +174,13 @@ export const OpponentSeat: React.FC<OpponentSeatProps> = React.memo(({
     Boolean(winnerId || tournamentWinnerId);
   const isDealer = seatNumber === dealerSeatIndex;
   const isDangerZone = isPool && !isEliminated && (player.cumulativeScore ?? 0) >= threshold * 0.75;
-  const avatar = getAvatarForPlayer(player.displayName || player.playerId);
-  const resolvedPhoto = player.avatarId ? photoForCharacter(player.avatarId) : avatar.photo;
+  const avatar = getAvatarForPlayer(player.displayName || player.playerId, player.isBot);
+  const resolvedPhoto = resolveOpponentAvatarPhoto(
+    player.displayName,
+    player.playerId,
+    player.avatarId,
+    player.isBot,
+  );
 
   // Inward card fan orientation
   const isRightSide =

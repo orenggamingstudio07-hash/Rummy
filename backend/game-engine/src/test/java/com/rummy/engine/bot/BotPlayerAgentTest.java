@@ -1,11 +1,15 @@
 package com.rummy.engine.bot;
 
+import com.rummy.engine.EngineResult;
 import com.rummy.engine.GameEngine;
 import com.rummy.engine.command.*;
 import com.rummy.engine.model.*;
 import com.rummy.engine.rules.DealsRummyRules;
 import com.rummy.engine.rules.PointsRummyRules;
 import com.rummy.engine.rules.Pool101Rules;
+import com.rummy.engine.rules.Pool201Rules;
+import com.rummy.engine.rules.RummyRules;
+import com.rummy.engine.rules.TwentyOneCardRummyRules;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -958,5 +962,374 @@ class BotPlayerAgentTest {
         GameCommand trapCmd = rolloutBot.decideAction(trapView, r21);
         assertThat(trapCmd).isInstanceOf(DiscardCommand.class);
         assertThat(((DiscardCommand) trapCmd).cardInstanceId()).isEqualTo("2S_DEAD");
+    }
+
+    @Test
+    @DisplayName("Bot rejects duplicate Deck-2 open card when card is already melded in Pure Sequence across all variants")
+    void testRejectsDuplicateCopyOfExistingPureCardAcrossVariants() {
+        List<CardInstance> hand13 = List.of(
+                new CardInstance("6H_1", Card.of(Suit.HEARTS, Rank.SIX), 1),
+                new CardInstance("7H_1", Card.of(Suit.HEARTS, Rank.SEVEN), 1),
+                new CardInstance("8H_1", Card.of(Suit.HEARTS, Rank.EIGHT), 1),
+                card(Suit.CLUBS, Rank.TWO, "2C"),
+                card(Suit.CLUBS, Rank.THREE, "3C"),
+                card(Suit.CLUBS, Rank.FOUR, "4C"),
+                card(Suit.SPADES, Rank.NINE, "9S"),
+                card(Suit.DIAMONDS, Rank.NINE, "9D"),
+                card(Suit.CLUBS, Rank.NINE, "9C"),
+                card(Suit.SPADES, Rank.KING, "KS"),
+                card(Suit.DIAMONDS, Rank.QUEEN, "QD"),
+                card(Suit.CLUBS, Rank.FIVE, "5C"),
+                card(Suit.DIAMONDS, Rank.THREE, "3D")
+        );
+        CardInstance duplicateSevenHearts = new CardInstance("7H_2", Card.of(Suit.HEARTS, Rank.SEVEN), 2);
+
+        List<RummyRules> rules13List = List.of(
+                new PointsRummyRules(),
+                new Pool101Rules(),
+                new Pool201Rules(),
+                new DealsRummyRules("DEALS_2", 2)
+        );
+        for (RummyRules r : rules13List) {
+            BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "Aarav", BotDifficulty.HARD, neverHesitates());
+            PlayerGameView view = new PlayerGameView(
+                    "T1", "G1_" + r.getRulesetId(), "BOT_1", GameStatus.IN_PROGRESS, 4L,
+                    hand13, List.of(), duplicateSevenHearts, null, 60,
+                    "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                    null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                    r.getRulesetId(), 1, r.getEliminationThreshold(), 0, false, List.of(), List.of(), null, null, 0,
+                    false, 0, 0, List.of(), r.getTotalDeals(), 0L, true, null, false
+            );
+            GameCommand cmd = bot.decideAction(view, r);
+            assertThat(cmd).isInstanceOf(DrawCommand.class);
+            assertThat(((DrawCommand) cmd).source())
+                    .as("variant %s must draw CLOSED_DECK instead of duplicate 7H", r.getRulesetId())
+                    .isEqualTo(DrawSource.CLOSED_DECK);
+        }
+
+        // Also test 21-Card Rummy with <3 pures and >=3 pures
+        TwentyOneCardRummyRules r21 = new TwentyOneCardRummyRules();
+        List<CardInstance> hand21ThreePures = List.of(
+                new CardInstance("6H_1", Card.of(Suit.HEARTS, Rank.SIX), 1),
+                new CardInstance("7H_1", Card.of(Suit.HEARTS, Rank.SEVEN), 1),
+                new CardInstance("8H_1", Card.of(Suit.HEARTS, Rank.EIGHT), 1),
+                card(Suit.CLUBS, Rank.TWO, "p2_1"),
+                card(Suit.CLUBS, Rank.THREE, "p2_2"),
+                card(Suit.CLUBS, Rank.FOUR, "p2_3"),
+                card(Suit.DIAMONDS, Rank.FIVE, "p3_1"),
+                card(Suit.DIAMONDS, Rank.SIX, "p3_2"),
+                card(Suit.DIAMONDS, Rank.SEVEN, "p3_3"),
+                card(Suit.SPADES, Rank.NINE, "s1_1"),
+                card(Suit.CLUBS, Rank.NINE, "s1_2"),
+                card(Suit.DIAMONDS, Rank.NINE, "s1_3"),
+                card(Suit.SPADES, Rank.KING, "u1"),
+                card(Suit.DIAMONDS, Rank.QUEEN, "u2"),
+                card(Suit.CLUBS, Rank.JACK, "u3"),
+                card(Suit.SPADES, Rank.FIVE, "u4"),
+                card(Suit.CLUBS, Rank.TEN, "u5"),
+                card(Suit.DIAMONDS, Rank.TWO, "u6"),
+                card(Suit.SPADES, Rank.THREE, "u7"),
+                card(Suit.DIAMONDS, Rank.THREE, "u8"),
+                card(Suit.SPADES, Rank.FOUR, "u9")
+        );
+        BotPlayerAgent bot21 = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView view21 = new PlayerGameView(
+                "T21", "G21_DUP", "BOT_1", GameStatus.IN_PROGRESS, 4L,
+                hand21ThreePures, List.of(), duplicateSevenHearts, null, 80,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "RUMMY_21", 1, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+        GameCommand cmd21 = bot21.decideAction(view21, r21);
+        assertThat(cmd21).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) cmd21).source()).isEqualTo(DrawSource.CLOSED_DECK);
+
+        // Also test 21-Card Rummy when holding only 1 pure sequence (< 3 required): duplicate 7H must still be rejected
+        List<CardInstance> hand21OnePure = List.of(
+                new CardInstance("6H_1", Card.of(Suit.HEARTS, Rank.SIX), 1),
+                new CardInstance("7H_1", Card.of(Suit.HEARTS, Rank.SEVEN), 1),
+                new CardInstance("8H_1", Card.of(Suit.HEARTS, Rank.EIGHT), 1),
+                card(Suit.CLUBS, Rank.TWO, "u1"),
+                card(Suit.CLUBS, Rank.FIVE, "u2"),
+                card(Suit.DIAMONDS, Rank.NINE, "u3"),
+                card(Suit.SPADES, Rank.NINE, "u4"),
+                card(Suit.CLUBS, Rank.JACK, "u5"),
+                card(Suit.SPADES, Rank.KING, "u6"),
+                card(Suit.DIAMONDS, Rank.QUEEN, "u7"),
+                card(Suit.CLUBS, Rank.TEN, "u8"),
+                card(Suit.SPADES, Rank.FIVE, "u9"),
+                card(Suit.DIAMONDS, Rank.TWO, "u10"),
+                card(Suit.SPADES, Rank.THREE, "u11"),
+                card(Suit.DIAMONDS, Rank.THREE, "u12"),
+                card(Suit.SPADES, Rank.FOUR, "u13"),
+                card(Suit.CLUBS, Rank.THREE, "u14"),
+                card(Suit.DIAMONDS, Rank.KING, "u15"),
+                card(Suit.CLUBS, Rank.ACE, "u16"),
+                card(Suit.DIAMONDS, Rank.ACE, "u17"),
+                card(Suit.SPADES, Rank.TEN, "u18")
+        );
+        BotPlayerAgent bot21One = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView view21One = new PlayerGameView(
+                "T21", "G21_DUP1", "BOT_1", GameStatus.IN_PROGRESS, 3L,
+                hand21OnePure, List.of(), duplicateSevenHearts, null, 80,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "RUMMY_21", 1, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+        GameCommand cmd21One = bot21One.decideAction(view21One, r21);
+        assertThat(cmd21One).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) cmd21One).source()).isEqualTo(DrawSource.CLOSED_DECK);
+    }
+
+    @Test
+    @DisplayName("Bot still picks duplicate open card when it splits a 5-card run into two disjoint Pure Sequences")
+    void testAllowsUsefulDuplicateSplittingFiveCardRun() {
+        List<CardInstance> hand13 = List.of(
+                card(Suit.HEARTS, Rank.FOUR, "4H"),
+                card(Suit.HEARTS, Rank.FIVE, "5H"),
+                new CardInstance("6H_1", Card.of(Suit.HEARTS, Rank.SIX), 1),
+                card(Suit.HEARTS, Rank.SEVEN, "7H"),
+                card(Suit.HEARTS, Rank.EIGHT, "8H"),
+                card(Suit.SPADES, Rank.NINE, "9S"),
+                card(Suit.DIAMONDS, Rank.NINE, "9D"),
+                card(Suit.CLUBS, Rank.NINE, "9C"),
+                card(Suit.SPADES, Rank.KING, "KS"),
+                card(Suit.DIAMONDS, Rank.QUEEN, "QD"),
+                card(Suit.CLUBS, Rank.TEN, "10C"),
+                card(Suit.DIAMONDS, Rank.FOUR, "4D"),
+                card(Suit.CLUBS, Rank.THREE, "3C")
+        );
+        CardInstance splitSixHearts = new CardInstance("6H_2", Card.of(Suit.HEARTS, Rank.SIX), 2);
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "Aarav", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView view = new PlayerGameView(
+                "T1", "G_SPLIT", "BOT_1", GameStatus.IN_PROGRESS, 3L,
+                hand13, List.of(), splitSixHearts, null, 60,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true
+        );
+        GameCommand cmd = bot.decideAction(view, rules);
+        assertThat(cmd).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) cmd).source()).isEqualTo(DrawSource.DISCARD_PILE);
+    }
+
+    @Test
+    @DisplayName("Bot never picks unmelded low open card merely to swap out high deadwood across 13-card and 21-card")
+    void testRejectsUnmeldedLowCardPointSwapInAllModes() {
+        // 13-card: 2 pure sequences + 1 4-card set (10 melded) + 3 unmelded {K♠(10), 4♦(4), 6♣(6)} -> 20 pts.
+        // Open 2♣ (2 pts) does NOT form any meld; discarding K♠ leaves 2 unmelded (1-away) with gain = 8.
+        List<CardInstance> hand13 = List.of(
+                card(Suit.HEARTS, Rank.FOUR, "p1_1"),
+                card(Suit.HEARTS, Rank.FIVE, "p1_2"),
+                card(Suit.HEARTS, Rank.SIX, "p1_3"),
+                card(Suit.CLUBS, Rank.EIGHT, "p2_1"),
+                card(Suit.CLUBS, Rank.NINE, "p2_2"),
+                card(Suit.CLUBS, Rank.TEN, "p2_3"),
+                card(Suit.SPADES, Rank.JACK, "s1_1"),
+                card(Suit.HEARTS, Rank.JACK, "s1_2"),
+                card(Suit.DIAMONDS, Rank.JACK, "s1_3"),
+                card(Suit.CLUBS, Rank.JACK, "s1_4"),
+                card(Suit.SPADES, Rank.KING, "KS_DEAD"),
+                card(Suit.DIAMONDS, Rank.FOUR, "4D_DEAD"),
+                card(Suit.SPADES, Rank.SIX, "6S_DEAD")
+        );
+        CardInstance unmeldedTwoClubs = card(Suit.CLUBS, Rank.TWO, "OPEN_2C");
+        List<PlayerGameView.OpponentView> hotOpp = List.of(
+                new PlayerGameView.OpponentView("OPP_NEXT", "Rival", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null)
+        );
+
+        // Even under 1-away, Pool 101 tight-buffer mitigationUrgent, AND hot-opponent denialCandidate,
+        // completely unmelded 2♣ must be rejected!
+        BotPlayerAgent poolBot = new BotPlayerAgent("BOT_1", "Rohan", BotDifficulty.HARD, neverHesitates());
+        poolBot.recordOpponentPick("OPP_NEXT", Card.of(Suit.CLUBS, Rank.THREE));
+        poolBot.recordOpponentPick("OPP_NEXT", Card.of(Suit.CLUBS, Rank.FOUR));
+        PlayerGameView poolUrgentView = new PlayerGameView(
+                "T1", "G_POOL_UNMELDED", "BOT_1", GameStatus.IN_PROGRESS, 6L,
+                hand13, hotOpp, unmeldedTwoClubs, null, 6,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(unmeldedTwoClubs), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "POOL_101", 2, 101, 70, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+        GameCommand poolCmd = poolBot.decideAction(poolUrgentView, new Pool101Rules());
+        assertThat(poolCmd).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) poolCmd).source()).isEqualTo(DrawSource.CLOSED_DECK);
+
+        // 21-card: 3 pure sequences + 2 sets (15 melded) + 6 unmelded {K♠(10), 4♦, 6♠, 8♣, 3♦, 5♥}
+        // Open 2♣ does NOT join any meld -> even at 1-away / gain=8 / denialCandidate, bot must draw CLOSED_DECK.
+        TwentyOneCardRummyRules r21 = new TwentyOneCardRummyRules();
+        List<CardInstance> hand21 = List.of(
+                card(Suit.HEARTS, Rank.FOUR, "p1_1"),
+                card(Suit.HEARTS, Rank.FIVE, "p1_2"),
+                card(Suit.HEARTS, Rank.SIX, "p1_3"),
+                card(Suit.CLUBS, Rank.EIGHT, "p2_1"),
+                card(Suit.CLUBS, Rank.NINE, "p2_2"),
+                card(Suit.CLUBS, Rank.TEN, "p2_3"),
+                card(Suit.DIAMONDS, Rank.SEVEN, "p3_1"),
+                card(Suit.DIAMONDS, Rank.EIGHT, "p3_2"),
+                card(Suit.DIAMONDS, Rank.NINE, "p3_3"),
+                card(Suit.SPADES, Rank.JACK, "s1_1"),
+                card(Suit.HEARTS, Rank.JACK, "s1_2"),
+                card(Suit.DIAMONDS, Rank.JACK, "s1_3"),
+                card(Suit.SPADES, Rank.QUEEN, "s2_1"),
+                card(Suit.HEARTS, Rank.QUEEN, "s2_2"),
+                card(Suit.DIAMONDS, Rank.QUEEN, "s2_3"),
+                card(Suit.SPADES, Rank.KING, "KS_21"),
+                card(Suit.DIAMONDS, Rank.FOUR, "4D_21"),
+                card(Suit.SPADES, Rank.SIX, "6S_21"),
+                card(Suit.CLUBS, Rank.FIVE, "5C_21"),
+                card(Suit.DIAMONDS, Rank.THREE, "3D_21"),
+                card(Suit.HEARTS, Rank.TWO, "2H_21")
+        );
+        BotPlayerAgent bot21 = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        bot21.recordOpponentPick("OPP_NEXT", Card.of(Suit.CLUBS, Rank.THREE));
+        bot21.recordOpponentPick("OPP_NEXT", Card.of(Suit.CLUBS, Rank.FOUR));
+        PlayerGameView view21 = new PlayerGameView(
+                "T21", "G21_UNMELDED", "BOT_1", GameStatus.IN_PROGRESS, 6L,
+                hand21, hotOpp, unmeldedTwoClubs, null, 7,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(unmeldedTwoClubs), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "RUMMY_21", 1, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+        GameCommand cmd21 = bot21.decideAction(view21, r21);
+        assertThat(cmd21).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) cmd21).source()).isEqualTo(DrawSource.CLOSED_DECK);
+    }
+
+    @Test
+    @DisplayName("21-Card bot declines redundant pure extension while needing more pures, but picks genuine new pure/Tunnela")
+    void testTwentyOneCardPureSequenceCreationVsRedundantExtension() {
+        TwentyOneCardRummyRules r21 = new TwentyOneCardRummyRules();
+        // Hand has only 1 pure sequence [6♥,7♥,8♥] + 18 unmelded/other cards (still needs 2 more pures)
+        List<CardInstance> hand21 = List.of(
+                card(Suit.HEARTS, Rank.SIX, "p1_1"),
+                card(Suit.HEARTS, Rank.SEVEN, "p1_2"),
+                card(Suit.HEARTS, Rank.EIGHT, "p1_3"),
+                card(Suit.CLUBS, Rank.TWO, "c2"),
+                card(Suit.CLUBS, Rank.THREE, "c3"),
+                new CardInstance("8S_1", Card.of(Suit.SPADES, Rank.EIGHT), 1),
+                new CardInstance("8S_2", Card.of(Suit.SPADES, Rank.EIGHT), 2),
+                card(Suit.DIAMONDS, Rank.KING, "u1"),
+                card(Suit.SPADES, Rank.QUEEN, "u2"),
+                card(Suit.DIAMONDS, Rank.JACK, "u3"),
+                card(Suit.SPADES, Rank.FIVE, "u4"),
+                card(Suit.CLUBS, Rank.NINE, "u5"),
+                card(Suit.DIAMONDS, Rank.THREE, "u6"),
+                card(Suit.SPADES, Rank.FOUR, "u7"),
+                card(Suit.DIAMONDS, Rank.FIVE, "u8"),
+                card(Suit.SPADES, Rank.TEN, "u9"),
+                card(Suit.DIAMONDS, Rank.NINE, "u10"),
+                card(Suit.CLUBS, Rank.SEVEN, "u11"),
+                card(Suit.DIAMONDS, Rank.TWO, "u12"),
+                card(Suit.SPADES, Rank.TWO, "u13"),
+                card(Suit.HEARTS, Rank.ACE, "u14")
+        );
+
+        // 1. Extending existing [6♥,7♥,8♥] with 9♥ does NOT add a 2nd pure sequence -> CLOSED_DECK
+        BotPlayerAgent botExt = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView extView = new PlayerGameView(
+                "T21", "G21_EXT", "BOT_1", GameStatus.IN_PROGRESS, 2L,
+                hand21, List.of(), card(Suit.HEARTS, Rank.NINE, "9H_OPEN"), null, 80,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true
+        );
+        GameCommand extCmd = botExt.decideAction(extView, r21);
+        assertThat(extCmd).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) extCmd).source()).isEqualTo(DrawSource.CLOSED_DECK);
+
+        // 2. Completing a NEW 2nd pure sequence [2♣,3♣,4♣] with 4♣ -> DISCARD_PILE
+        BotPlayerAgent botNewPure = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView newPureView = new PlayerGameView(
+                "T21", "G21_NEWPURE", "BOT_1", GameStatus.IN_PROGRESS, 2L,
+                hand21, List.of(), card(Suit.CLUBS, Rank.FOUR, "4C_OPEN"), null, 80,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true
+        );
+        GameCommand newPureCmd = botNewPure.decideAction(newPureView, r21);
+        assertThat(newPureCmd).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) newPureCmd).source()).isEqualTo(DrawSource.DISCARD_PILE);
+
+        // 3. Completing a Tunnela [8♠,8♠,8♠] with 8♠(d3) -> DISCARD_PILE
+        BotPlayerAgent botTunnela = new BotPlayerAgent("BOT_1", "Vikram", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView tunnelaView = new PlayerGameView(
+                "T21", "G21_TUN", "BOT_1", GameStatus.IN_PROGRESS, 2L,
+                hand21, List.of(), new CardInstance("8S_3", Card.of(Suit.SPADES, Rank.EIGHT), 3), null, 80,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true
+        );
+        GameCommand tunCmd = botTunnela.decideAction(tunnelaView, r21);
+        assertThat(tunCmd).isInstanceOf(DrawCommand.class);
+        assertThat(((DrawCommand) tunCmd).source()).isEqualTo(DrawSource.DISCARD_PILE);
+    }
+
+    @Test
+    @DisplayName("Bots never pick an open card and immediately discard an equivalent card across all variants")
+    void testBotsNeverLoopSameOpenCardAcrossSimulatedVariants() throws Exception {
+        GameEngine engine = new GameEngine(() -> 0L, 0);
+        List<RummyRules> variants = List.of(
+                new PointsRummyRules(),
+                new Pool101Rules(),
+                new DealsRummyRules("DEALS_2", 2),
+                new TwentyOneCardRummyRules()
+        );
+
+        for (RummyRules variant : variants) {
+            boolean is21 = variant.getRequiredPureSequences() >= 3;
+            int deals = is21 ? 8 : 20;
+            int maxActions = is21 ? 600 : 400;
+
+            for (int g = 0; g < deals; g++) {
+                BotPlayerAgent b1 = new BotPlayerAgent("B1", "Aarav", BotDifficulty.HARD, new java.util.Random(100L + g));
+                BotPlayerAgent b2 = new BotPlayerAgent("B2", "Rohan", BotDifficulty.HARD, new java.util.Random(200L + g));
+                java.util.Map<String, BotPlayerAgent> bots = java.util.Map.of("B1", b1, "B2", b2);
+
+                java.security.SecureRandom shuffle = java.security.SecureRandom.getInstance("SHA1PRNG");
+                shuffle.setSeed(300L + g);
+                GameState state = new GameState("INV_" + variant.getRulesetId() + "_" + g, "T_INV",
+                        variant.getRulesetId(), variant.getRulesetVersion(), List.of(),
+                        Deck.createMultiPackDeck(variant.getDeckCount(), variant.getPrintedJokersPerDeck(), shuffle));
+                Instant now = Instant.now();
+
+                engine.process(state, new JoinCommand("j1", state.getGameId(), "B1", "B1", 0, true, now), variant);
+                engine.process(state, new JoinCommand("j2", state.getGameId(), "B2", "B2", 1, true, now), variant);
+                engine.process(state, new ReadyCommand("r1", state.getGameId(), "B1", now), variant);
+                engine.process(state, new ReadyCommand("r2", state.getGameId(), "B2", now), variant);
+                engine.process(state, new StartGameCommand("s", state.getGameId(), "B1", now), variant);
+
+                Card pickedOpenCard = null;
+                String pickedBy = null;
+                int actions = 0;
+                while (state.getStatus() == GameStatus.IN_PROGRESS && actions < maxActions) {
+                    String activeId = state.getTurnState().getCurrentPlayerId();
+                    CardInstance topBefore = state.topDiscard();
+                    GameCommand cmd = bots.get(activeId).decideAction(PlayerGameView.from(state, activeId), variant);
+                    EngineResult res = engine.process(state, cmd, variant);
+                    assertThat(res.isSuccess()).as("variant %s deal %d cmd %s", variant.getRulesetId(), g, cmd).isTrue();
+
+                    if (cmd instanceof DrawCommand drawCmd) {
+                        if (drawCmd.source() == DrawSource.DISCARD_PILE && topBefore != null && !topBefore.isPrintedJoker()) {
+                            pickedOpenCard = topBefore.getCard();
+                            pickedBy = activeId;
+                        } else {
+                            pickedOpenCard = null;
+                            pickedBy = null;
+                        }
+                    } else if (cmd instanceof DiscardCommand discardCmd) {
+                        if (activeId.equals(pickedBy) && pickedOpenCard != null) {
+                            CardInstance discarded = state.topDiscard();
+                            assertThat(discarded).isNotNull();
+                            assertThat(discarded.getCard())
+                                    .as("variant %s deal %d: bot picked open %s and immediately discarded %s",
+                                            variant.getRulesetId(), g, pickedOpenCard, discarded.getCard())
+                                    .isNotEqualTo(pickedOpenCard);
+                        }
+                        pickedOpenCard = null;
+                        pickedBy = null;
+                    } else {
+                        pickedOpenCard = null;
+                        pickedBy = null;
+                    }
+                    actions++;
+                }
+            }
+        }
     }
 }

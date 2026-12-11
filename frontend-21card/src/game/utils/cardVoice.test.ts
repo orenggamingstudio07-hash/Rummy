@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CardInstance, Rank, Suit } from '../types/game';
-import { VOICE_EXTRA_SLUGS, resolveCardVoiceSlug } from './cardVoice';
+import { VOICE_EXTRA_SLUGS, resolveCardVoiceSlug, resolveVoiceClipUrl } from './cardVoice';
 
 const RANKS: Rank[] = [
   'ACE',
@@ -65,6 +65,7 @@ describe('cardVoice slug resolution', () => {
   });
 
   it('exposes the expected table callout extras', () => {
+    expect(VOICE_EXTRA_SLUGS).toContain('arena_welcome');
     expect(VOICE_EXTRA_SLUGS).toContain('your_turn');
     expect(VOICE_EXTRA_SLUGS).toContain('auto_play');
     expect(VOICE_EXTRA_SLUGS).toContain('valid_show');
@@ -72,5 +73,7 @@ describe('cardVoice slug resolution', () => {
     expect(VOICE_EXTRA_SLUGS).toContain('printed_joker');
     expect(VOICE_EXTRA_SLUGS).toContain('dropped');
     expect(VOICE_EXTRA_SLUGS).toContain('pure_sequence');
+    expect(resolveVoiceClipUrl('arena_welcome')).toBe('/sounds/voice/arena_welcome.wav');
+    expect(resolveVoiceClipUrl('your_turn')).toBe('/sounds/voice/your_turn.mp3');
   });
 });

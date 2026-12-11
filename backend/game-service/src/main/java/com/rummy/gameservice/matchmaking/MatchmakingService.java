@@ -342,6 +342,7 @@ public class MatchmakingService {
                 for (int i = 1; i <= neededBots; i++) {
                     String botId = "BOT_" + UUID.randomUUID().toString().substring(0, 4);
                     String botName = IndianBotNames.nextUnique(usedNames);
+                    String botAvatarId = IndianBotNames.boyAvatarFor(botName);
                     int seatIndex = humanTickets.size() + (i - 1);
 
                     actor.registerBot(botId, botName, BotDifficulty.HARD);
@@ -352,7 +353,8 @@ public class MatchmakingService {
                             botName,
                             seatIndex,
                             true,
-                            Instant.now()
+                            Instant.now(),
+                            botAvatarId
                     ), "MM_BOT_JOIN");
 
                     actor.processCommand(new ReadyCommand(
