@@ -60,6 +60,7 @@ interface HistoryPageProps {
   allowedRulesets: string[];
   variantFilters?: HistoryVariantFilter[];
   showTournaments?: boolean;
+  showPrivateRooms?: boolean;
 }
 
 const RULESET_LABELS: Record<string, string> = {
@@ -235,6 +236,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   allowedRulesets,
   variantFilters,
   showTournaments = true,
+  showPrivateRooms = true,
 }) => {
   const { playerId, walletBalance, setWalletBalance } = useGameStore();
   const [section, setSection] = useState<HistorySection>('matches');
@@ -251,7 +253,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   const [tournamentError, setTournamentError] = useState<string | null>(null);
 
   const [privateRooms, setPrivateRooms] = useState<PrivateRoomHistoryItem[]>([]);
-  const [loadingPrivate, setLoadingPrivate] = useState(true);
+  const [loadingPrivate, setLoadingPrivate] = useState(showPrivateRooms);
   const [privateError, setPrivateError] = useState<string | null>(null);
 
   const [transactions, setTransactions] = useState<WalletTransactionItem[]>([]);
@@ -311,6 +313,10 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
   }, [playerId, allowedRulesetsParam, showTournaments]);
 
   const fetchPrivateRooms = useCallback(async () => {
+    if (!showPrivateRooms) {
+      setLoadingPrivate(false);
+      return;
+    }
     try {
       const rulesetsQuery = allowedRulesetsParam
         ? `&rulesets=${encodeURIComponent(allowedRulesetsParam)}`
@@ -329,7 +335,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
     } finally {
       setLoadingPrivate(false);
     }
-  }, [playerId, allowedRulesetsParam]);
+  }, [playerId, allowedRulesetsParam, showPrivateRooms]);
 
   const fetchTransactions = useCallback(async () => {
     try {
@@ -498,71 +504,89 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({
         <div className="stake-ribbon">MATCH HISTORY</div>
 
         <div className="his-tabs" role="tablist" aria-label="History sections">
-          <div className="his-tab-dropdown-wrap" ref={dropdownRef}>
+          {showTournaments || showPrivateRooms ? (
+            <div className="his-tab-dropdown-wrap" ref={dropdownRef}>
+              <button
+                type="button"
+                id="btn-history-matches-menu"
+                role="tab"
+                aria-selected={section !== 'wallet'}
+                aria-haspopup="menu"
+                aria-expanded={dropdownOpen}
+                className={`his-tab-btn his-tab-btn--dropdown${section !== 'wallet' ? ' active' : ''}`}
+                onClick={() => {
+                  soundEngine.play('click');
+                  setDropdownOpen((prev) => !prev);
+                }}
+              >
+                <span>{categoryLabel}</span>
+                <ChevronDown
+                  size={15}
+                  className={`his-tab-chevron${dropdownOpen ? ' open' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {dropdownOpen && (
+                <div className="his-dropdown-menu" role="menu" aria-label="Match category">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className={`his-dropdown-item${section === 'matches' ? ' active' : ''}`}
+                    onClick={() => {
+                      soundEngine.play('click');
+                      setSection('matches');
+                      setDropdownOpen(false);
+                    }}
+                  >
+                    <span>Matches</span>
+                  </button>
+                  {showTournaments && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`his-dropdown-item${section === 'tournaments' ? ' active' : ''}`}
+                      onClick={() => {
+                        soundEngine.play('click');
+                        setSection('tournaments');
+                        setDropdownOpen(false);
+                      }}
+                    >
+                      <span>Tournaments</span>
+                    </button>
+                  )}
+                  {showPrivateRooms && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`his-dropdown-item${section === 'private' ? ' active' : ''}`}
+                      onClick={() => {
+                        soundEngine.play('click');
+                        setSection('private');
+                        setDropdownOpen(false);
+                      }}
+                    >
+                      <span>Private Rooms</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
             <button
               type="button"
               id="btn-history-matches-menu"
               role="tab"
-              aria-selected={section !== 'wallet'}
-              aria-haspopup="menu"
-              aria-expanded={dropdownOpen}
-              className={`his-tab-btn his-tab-btn--dropdown${section !== 'wallet' ? ' active' : ''}`}
+              aria-selected={section === 'matches'}
+              className={`his-tab-btn${section === 'matches' ? ' active' : ''}`}
               onClick={() => {
                 soundEngine.play('click');
-                setDropdownOpen((prev) => !prev);
+                setSection('matches');
               }}
             >
-              <span>{categoryLabel}</span>
-              <ChevronDown
-                size={15}
-                className={`his-tab-chevron${dropdownOpen ? ' open' : ''}`}
-                aria-hidden="true"
-              />
+              Matches
             </button>
-
-            {dropdownOpen && (
-              <div className="his-dropdown-menu" role="menu" aria-label="Match category">
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`his-dropdown-item${section === 'matches' ? ' active' : ''}`}
-                  onClick={() => {
-                    soundEngine.play('click');
-                    setSection('matches');
-                    setDropdownOpen(false);
-                  }}
-                >
-                  <span>Matches</span>
-                </button>
-                {showTournaments && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className={`his-dropdown-item${section === 'tournaments' ? ' active' : ''}`}
-                    onClick={() => {
-                      soundEngine.play('click');
-                      setSection('tournaments');
-                      setDropdownOpen(false);
-                    }}
-                  >
-                    <span>Tournaments</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`his-dropdown-item${section === 'private' ? ' active' : ''}`}
-                  onClick={() => {
-                    soundEngine.play('click');
-                    setSection('private');
-                    setDropdownOpen(false);
-                  }}
-                >
-                  <span>Private Rooms</span>
-                </button>
-              </div>
-            )}
-          </div>
+          )}
 
           <button
             type="button"

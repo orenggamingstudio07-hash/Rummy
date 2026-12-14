@@ -42,7 +42,6 @@ import { FullscreenToggle, toggleFullscreen } from './FullscreenToggle';
 import { LandscapeGate, useLandscapeGate } from './LandscapeGate';
 import { soundEngine } from '../audio/soundEngine';
 import { getApiBaseUrl } from '../utils/apiConfig';
-import { fetchPublicServerConfig } from '../utils/lobbyFeatures';
 import { authFetch, exitToOperatorLobby, formatCurrencySymbol } from '../utils/authClient';
 import { tryLockLandscape } from '../hooks/useRequiresLandscape';
 import { preloadTableShell } from '../utils/preloadTableShell';
@@ -164,8 +163,6 @@ export const LobbyScreen: React.FC = () => {
     setSessionInvalidInfo,
     insufficientBalanceInfo,
     setInsufficientBalanceInfo,
-    lobbyFeatures,
-    setLobbyFeatures,
   } = useGameStore(
     useShallow((s) => ({
       displayName: s.displayName,
@@ -188,12 +185,11 @@ export const LobbyScreen: React.FC = () => {
       setSessionInvalidInfo: s.setSessionInvalidInfo,
       insufficientBalanceInfo: s.insufficientBalanceInfo,
       setInsufficientBalanceInfo: s.setInsufficientBalanceInfo,
-      lobbyFeatures: s.lobbyFeatures,
-      setLobbyFeatures: s.setLobbyFeatures,
     }))
   );
 
-  const privateRoomsEnabled = lobbyFeatures.privateRoomsEnabled;
+  // Statically hidden on user UI for now; keep Private Room setup intact to re-enable later.
+  const privateRoomsEnabled = false;
 
   const [localName, setLocalName] = useState(displayName);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -302,46 +298,10 @@ export const LobbyScreen: React.FC = () => {
     visibleBannerCount === 1;
 
   useEffect(() => {
-    let cancelled = false;
-    let inFlight = false;
-    const syncFeatures = async () => {
-      if (inFlight) return;
-      inFlight = true;
-      try {
-        const cfg = await fetchPublicServerConfig(3500);
-        if (!cancelled && cfg) {
-          setLobbyFeatures({
-            tournamentsEnabled: cfg.tournamentsEnabled,
-            privateRoomsEnabled: cfg.privateRoomsEnabled,
-            loaded: true,
-          });
-        }
-      } finally {
-        inFlight = false;
-      }
-    };
-    void syncFeatures();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void syncFeatures();
-    };
-    const id = window.setInterval(() => {
-      if (!document.hidden) void syncFeatures();
-    }, 10000);
-    window.addEventListener('focus', onVisible);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      cancelled = true;
-      window.clearInterval(id);
-      window.removeEventListener('focus', onVisible);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [setLobbyFeatures]);
-
-  useEffect(() => {
-    if (lobbyFeatures.loaded && !privateRoomsEnabled && lobbyTab === 'PRIVATE' && !activePrivateRoomCode) {
+    if (!privateRoomsEnabled && lobbyTab === 'PRIVATE' && !activePrivateRoomCode) {
       setLobbyTab('CASH');
     }
-  }, [lobbyFeatures.loaded, privateRoomsEnabled, lobbyTab, activePrivateRoomCode]);
+  }, [privateRoomsEnabled, lobbyTab, activePrivateRoomCode]);
 
   // Variant & Mode selection
   const [selectedVariant, setSelectedVariant] = useState<VariantType>('POOL');
@@ -1292,6 +1252,7 @@ export const LobbyScreen: React.FC = () => {
             onBack={() => setCurrentPage('SELECT_VARIANT')}
             allowedRulesets={['POOL_201']}
             showTournaments={false}
+            showPrivateRooms={privateRoomsEnabled}
           />
         )}
 

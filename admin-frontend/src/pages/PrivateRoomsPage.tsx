@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
-import { SingleFeatureVisibilitySwitch } from '../components/LobbyFeatureToggle';
 import {
   DoorOpen,
   RefreshCw,
@@ -181,7 +180,6 @@ export const PrivateRoomsPage: React.FC = () => {
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <SingleFeatureVisibilitySwitch featureKey="privateRoomsEnabled" label="Private Room" />
           <button className="btn" onClick={fetchRooms} disabled={loading}>
             <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
           </button>
