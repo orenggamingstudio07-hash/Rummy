@@ -235,7 +235,7 @@ export async function fetchActiveSession(
   const timer = window.setTimeout(() => controller.abort(), 2500);
   try {
     const res = await authFetch(
-      `${getApiBaseUrl()}/api/session/active?playerId=${encodeURIComponent(playerId)}&rulesets=${encodeURIComponent('POOL_101,POOL_201')}`,
+      `${getApiBaseUrl()}/api/session/active?playerId=${encodeURIComponent(playerId)}&rulesets=${encodeURIComponent('POOL_101')}`,
       { signal: controller.signal }
     );
     if (!res.ok) return null;

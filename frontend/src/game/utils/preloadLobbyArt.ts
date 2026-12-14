@@ -5,7 +5,8 @@
  */
 export const LOBBY_VARIANT_ART = {
   POINTS: '/variant-points.webp',
-  POOL: '/variant-pool.webp',
+  POOL_101: '/variant-pool-101.webp',
+  POOL_201: '/variant-pool-201.webp',
   DEALS: '/variant-deals.webp',
   RUMMY_21: '/variant-21card.webp',
 } as const;

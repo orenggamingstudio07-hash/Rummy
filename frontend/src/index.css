@@ -4668,10 +4668,10 @@ h4,
 /* ========== VARIANT IMAGE BANNERS ========== */
 .variant-cards-row {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   width: 100%;
-  max-width: 980px;
+  max-width: 1160px;
   margin: 0 auto;
 }
 
@@ -4738,9 +4738,16 @@ h4,
   }
 
   .variant-cards-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: 520px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 660px;
     gap: 10px;
+  }
+
+  .variant-cards-row .variant-banner {
+    flex: 0 0 calc(33.333% - 7px);
+    max-width: 210px;
   }
 
   .lobby-choose-heading {
@@ -4763,9 +4770,16 @@ h4,
   }
 
   .variant-cards-row {
-    grid-template-columns: 1fr 1fr;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 8px;
     max-width: 100%;
+  }
+
+  .variant-cards-row .variant-banner {
+    flex: 0 0 calc(50% - 4px);
+    max-width: none;
   }
 
   .variant-banner {
@@ -4815,9 +4829,15 @@ h4,
   }
 
   .variant-cards-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-    max-width: min(420px, 100%);
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    max-width: min(820px, 100%);
+  }
+
+  .variant-cards-row .variant-banner {
+    flex: initial;
+    max-width: none;
   }
 }
 
@@ -7011,14 +7031,28 @@ h4,
   }
 
   .variant-cards-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
     gap: 8px;
-    grid-template-columns: 1fr 1fr;
+  }
+
+  .variant-cards-row .variant-banner {
+    flex: 0 0 calc(50% - 4px);
+    max-width: none;
   }
 
   .variant-cards-row:has(> .variant-banner:only-child),
   .variant-cards-row.variant-cards-row--single {
+    display: grid;
     grid-template-columns: minmax(0, min(240px, 70vw));
     justify-content: center;
+  }
+
+  .variant-cards-row:has(> .variant-banner:only-child) .variant-banner,
+  .variant-cards-row.variant-cards-row--single .variant-banner {
+    flex: initial;
+    width: 100%;
   }
 
   .variant-banner {
@@ -7069,6 +7103,20 @@ h4,
 
   .rummy-card.selected:hover {
     transform: translateY(-10px) scale(1.04);
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .variant-cards-row:not(.variant-cards-row--single) {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    max-width: min(820px, 100%);
+  }
+
+  .variant-cards-row:not(.variant-cards-row--single) .variant-banner {
+    flex: initial;
+    max-width: none;
   }
 }
 

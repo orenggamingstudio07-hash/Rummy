@@ -54,7 +54,7 @@ import { preloadTableShell } from '../utils/preloadTableShell';
 import { LOBBY_VARIANT_ART } from '../utils/preloadLobbyArt';
 import { PLAYER_CHARACTERS, photoForCharacter } from '../utils/avatarUtils';
 
-export type VariantType = 'POINTS' | 'POOL' | 'DEALS' | 'RUMMY_21';
+export type VariantType = 'POINTS' | 'POOL_101' | 'POOL_201' | 'DEALS' | 'RUMMY_21';
 
 /** Matches the server's StakeTiers: 2 Deals tables seat 2 players only. */
 const isTwoPlayerOnly = (rulesetId: string) => rulesetId === 'DEALS_2' || rulesetId === 'DEALS_RUMMY';
@@ -79,7 +79,8 @@ const VARIANT_BANNERS: Array<{
   src: string;
 }> = [
     { id: 'POINTS', cardId: 'card-select-points', label: 'Point Rummy', src: LOBBY_VARIANT_ART.POINTS },
-    { id: 'POOL', cardId: 'card-select-pool', label: 'Pool Rummy', src: LOBBY_VARIANT_ART.POOL },
+    { id: 'POOL_101', cardId: 'card-select-pool-101', label: 'Pool 101 Rummy', src: LOBBY_VARIANT_ART.POOL_101 },
+    { id: 'POOL_201', cardId: 'card-select-pool-201', label: 'Pool 201 Rummy', src: LOBBY_VARIANT_ART.POOL_201 },
     { id: 'DEALS', cardId: 'card-select-deals', label: 'Deal Rummy', src: LOBBY_VARIANT_ART.DEALS },
     { id: 'RUMMY_21', cardId: 'card-select-21card', label: '21-Card Rummy', src: LOBBY_VARIANT_ART.RUMMY_21 },
   ];
@@ -457,7 +458,6 @@ export const LobbyScreen: React.FC = () => {
   const [ptIndex, setPtIndex] = useState<number>(0); // default ₹1/pt -> ₹80 entry fee
 
   // Pool Rummy Config
-  const [poolSubVariant, setPoolSubVariant] = useState<'POOL_101' | 'POOL_201'>('POOL_101');
   const [poolEntry, setPoolEntry] = useState<number>(200);
 
   // Deals Rummy Config
@@ -487,11 +487,11 @@ export const LobbyScreen: React.FC = () => {
     activePointValue = POINT_VALUE_TIERS[ptIndex].pt;
     activeEntryFee = POINT_VALUE_TIERS[ptIndex].entry;
     activeVariantTitle = 'Point Rummy';
-  } else if (selectedVariant === 'POOL') {
-    activeRulesetId = poolSubVariant;
+  } else if (selectedVariant === 'POOL_101' || selectedVariant === 'POOL_201') {
+    activeRulesetId = selectedVariant;
     activePointValue = null;
     activeEntryFee = poolEntry;
-    activeVariantTitle = poolSubVariant === 'POOL_101' ? 'Pool 101' : 'Pool 201';
+    activeVariantTitle = selectedVariant === 'POOL_101' ? 'Pool 101' : 'Pool 201';
   } else if (selectedVariant === 'DEALS') {
     activeRulesetId = dealsSubVariant;
     activePointValue = null;
@@ -1204,8 +1204,8 @@ export const LobbyScreen: React.FC = () => {
                   </>
                 )}
 
-                {/* POOL RUMMY CONFIG */}
-                {selectedVariant === 'POOL' && (
+                {/* POOL RUMMY CONFIG (101 or 201 separated) */}
+                {(selectedVariant === 'POOL_101' || selectedVariant === 'POOL_201') && (
                   <div
                     className="stake-variant-config"
                     style={{
@@ -1216,46 +1216,9 @@ export const LobbyScreen: React.FC = () => {
                       gap: 14,
                     }}
                   >
-                    <div
-                      style={{
-                        display: 'flex',
-                        background: 'rgba(0,0,0,0.5)',
-                        border: '1px solid rgba(255,255,255,0.15)',
-                        borderRadius: 12,
-                        overflow: 'hidden',
-                      }}
-                    >
-                      {[
-                        { id: 'POOL_101' as const, label: 'Pool 101 (Fast)' },
-                        { id: 'POOL_201' as const, label: 'Pool 201 (Marathon)' },
-                      ].map((poolOpt) => {
-                        const active = poolSubVariant === poolOpt.id;
-                        return (
-                          <button
-                            key={poolOpt.id}
-                            type="button"
-                            onClick={() => {
-                              soundEngine.play('click');
-                              setPoolSubVariant(poolOpt.id);
-                            }}
-                            style={{
-                              padding: '8px 20px',
-                              border: 'none',
-                              background: active ? '#f1f5f9' : 'transparent',
-                              color: active ? '#0f172a' : '#f87171',
-                              fontSize: 14,
-                              fontWeight: 800,
-                              cursor: 'pointer',
-                              transition: 'all 0.18s ease',
-                            }}
-                          >
-                            {poolOpt.label}
-                          </button>
-                        );
-                      })}
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#fecaca' }}>
+                      {selectedVariant === 'POOL_101' ? '101 Points Elimination' : '201 Points Elimination'} · Select Entry Fee:
                     </div>
-
-                    <div style={{ fontSize: 13, fontWeight: 700, color: '#fecaca' }}>Select Entry Fee:</div>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
                       {POOL_ENTRY_OPTIONS.map((fee) => {
                         const isSelected = poolEntry === fee;
@@ -1466,7 +1429,8 @@ export const LobbyScreen: React.FC = () => {
               variantFilters={([
                 { id: 'ALL', label: 'All', rulesets: [] },
                 { id: 'POINTS', label: 'Points', rulesets: ['POINTS_13'] },
-                { id: 'POOL', label: 'Pool', rulesets: ['POOL_101', 'POOL_201'] },
+                { id: 'POOL_101', label: '101 Pool', rulesets: ['POOL_101'] },
+                { id: 'POOL_201', label: '201 Pool', rulesets: ['POOL_201'] },
                 { id: 'DEALS', label: 'Deals', rulesets: ['DEALS_2', 'DEALS_3'] },
                 { id: 'RUMMY_21', label: '21-Card', rulesets: ['RUMMY_21'] },
               ] satisfies HistoryVariantFilter[])}

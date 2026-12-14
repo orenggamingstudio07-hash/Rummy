@@ -5,13 +5,13 @@
  */
 export const LOBBY_VARIANT_ART = {
   POINTS: '/variant-points.webp',
-  POOL: '/variant-pool.webp',
+  POOL: '/variant-pool-101.webp',
   DEALS: '/variant-deals.webp',
   RUMMY_21: '/variant-21card.webp',
 } as const;
 
 const LOBBY_IMAGES = [
-  ...Object.values(LOBBY_VARIANT_ART),
+  LOBBY_VARIANT_ART.POOL,
   '/mode-private-room.webp',
   '/lobby-bg.webp',
   '/image.webp',

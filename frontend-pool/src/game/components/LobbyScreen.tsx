@@ -2,8 +2,8 @@ import React, { lazy, Suspense, useState, useEffect, useRef, useCallback } from 
 import { useShallow } from 'zustand/react/shallow';
 import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
-import { InsufficientBalanceModal, type InsufficientBalanceInfo } from './InsufficientBalanceModal';
-import type { HistoryVariantFilter } from './HistoryPage';
+import type { InsufficientBalanceInfo } from './InsufficientBalanceModal';
+import { InsufficientBalanceModal } from './InsufficientBalanceModal';
 
 const PrivateRoomLobby = lazy(() =>
   import('./PrivateRoomLobby').then((m) => ({ default: m.PrivateRoomLobby }))
@@ -73,7 +73,7 @@ const VARIANT_BANNERS: Array<{
   label: string;
   src: string;
 }> = [
-  { id: 'POOL', cardId: 'card-select-pool', label: 'Pool Rummy', src: LOBBY_VARIANT_ART.POOL },
+  { id: 'POOL', cardId: 'card-select-pool-101', label: 'Pool 101 Rummy', src: LOBBY_VARIANT_ART.POOL },
 ];
 
 function StakeStepper({
@@ -350,8 +350,8 @@ export const LobbyScreen: React.FC = () => {
   // Points Rummy Config
   const [ptIndex, setPtIndex] = useState<number>(0); // default ₹1/pt -> ₹80 entry fee
 
-  // Pool Rummy Config
-  const [poolSubVariant, setPoolSubVariant] = useState<'POOL_101' | 'POOL_201'>('POOL_101');
+  // Pool 101 Rummy Config
+  const poolSubVariant = 'POOL_101' as const;
   const [poolEntry, setPoolEntry] = useState<number>(200);
 
   // Deals Rummy Config
@@ -385,7 +385,7 @@ export const LobbyScreen: React.FC = () => {
     activeRulesetId = poolSubVariant;
     activePointValue = null;
     activeEntryFee = poolEntry;
-    activeVariantTitle = poolSubVariant === 'POOL_101' ? 'Pool 101' : 'Pool 201';
+    activeVariantTitle = 'Pool 101';
   } else if (selectedVariant === 'DEALS') {
     activeRulesetId = dealsSubVariant;
     activePointValue = null;
@@ -841,7 +841,7 @@ export const LobbyScreen: React.FC = () => {
                 <div className="lobby-choose-heading">
                   <span className="lobby-choose-eyebrow">Select a mode</span>
                   <h1 className="lobby-choose-title">
-                    Play <em>Pool Rummy</em>
+                    Play <em>Pool 101</em>
                   </h1>
                   <span className="lobby-choose-ornament" aria-hidden>
                     <i />
@@ -1070,7 +1070,7 @@ export const LobbyScreen: React.FC = () => {
                 </>
               )}
 
-              {/* POOL RUMMY CONFIG */}
+              {/* POOL 101 RUMMY CONFIG */}
               {selectedVariant === 'POOL' && (
                 <div
                   className="stake-variant-config"
@@ -1082,46 +1082,9 @@ export const LobbyScreen: React.FC = () => {
                     gap: 14,
                   }}
                 >
-                  <div
-                    style={{
-                      display: 'flex',
-                      background: 'rgba(0,0,0,0.5)',
-                      border: '1px solid rgba(255,255,255,0.15)',
-                      borderRadius: 12,
-                      overflow: 'hidden',
-                    }}
-                  >
-                    {[
-                      { id: 'POOL_101' as const, label: 'Pool 101 (Fast)' },
-                      { id: 'POOL_201' as const, label: 'Pool 201 (Marathon)' },
-                    ].map((poolOpt) => {
-                      const active = poolSubVariant === poolOpt.id;
-                      return (
-                        <button
-                          key={poolOpt.id}
-                          type="button"
-                          onClick={() => {
-                            soundEngine.play('click');
-                            setPoolSubVariant(poolOpt.id);
-                          }}
-                          style={{
-                            padding: '8px 20px',
-                            border: 'none',
-                            background: active ? '#f1f5f9' : 'transparent',
-                            color: active ? '#0f172a' : '#f87171',
-                            fontSize: 14,
-                            fontWeight: 800,
-                            cursor: 'pointer',
-                            transition: 'all 0.18s ease',
-                          }}
-                        >
-                          {poolOpt.label}
-                        </button>
-                      );
-                    })}
+                  <div style={{ fontSize: 13, fontWeight: 700, color: '#fecaca' }}>
+                    101 Points Elimination · Select Entry Fee:
                   </div>
-
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#fecaca' }}>Select Entry Fee:</div>
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
                     {POOL_ENTRY_OPTIONS.map((fee) => {
                       const isSelected = poolEntry === fee;
@@ -1327,13 +1290,8 @@ export const LobbyScreen: React.FC = () => {
         {currentPage === 'HISTORY' && (
           <HistoryPage
             onBack={() => setCurrentPage('SELECT_VARIANT')}
-            allowedRulesets={['POOL_101', 'POOL_201']}
+            allowedRulesets={['POOL_101']}
             showTournaments={false}
-            variantFilters={([
-              { id: 'ALL', label: 'All', rulesets: [] },
-              { id: 'POOL_101', label: '101 Pool', rulesets: ['POOL_101'] },
-              { id: 'POOL_201', label: '201 Pool', rulesets: ['POOL_201'] },
-            ] satisfies HistoryVariantFilter[])}
           />
         )}
 

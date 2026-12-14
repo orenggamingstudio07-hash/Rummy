@@ -42,7 +42,6 @@ interface PrivateRoomData {
 
 const VARIANTS = [
   { id: 'POOL_101', label: 'Pool 101', stakes: [200, 500, 1000, 2000, 5000] },
-  { id: 'POOL_201', label: 'Pool 201', stakes: [200, 500, 1000, 2000, 5000] },
 ] as const;
 
 const ALLOWED_RULESETS = new Set<string>(VARIANTS.map((v) => v.id));
