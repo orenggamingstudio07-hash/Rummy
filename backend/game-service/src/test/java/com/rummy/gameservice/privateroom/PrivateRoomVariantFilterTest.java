@@ -132,17 +132,39 @@ class PrivateRoomVariantFilterTest {
     }
 
     @Test
-    @DisplayName("createRoom rejects arbitrary stakes outside variant StakeTiers while allowing Free (0) and offered tiers")
+    @DisplayName("createRoom rejects free (0), below-80, and non-tier stakes while allowing offered tiers")
     void createRoomValidatesStakeAgainstTiers() {
-        assertThatThrownBy(() -> service.createRoom("HOST1", "Host", "POINTS_13", 2, 13))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("Invalid stake");
+        for (int badStake : new int[]{0, 4, 8, 20, 40, 13, -5}) {
+            assertThatThrownBy(() -> service.createRoom("HOST1", "Host", "POINTS_13", 2, badStake))
+                    .as("POINTS_13 stake " + badStake)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Invalid stake");
+        }
 
-        assertThatThrownBy(() -> service.createRoom("HOST1", "Host", "POINTS_13", 2, -5))
-                .isInstanceOf(IllegalArgumentException.class);
+        for (int badPoolStake : new int[]{0, 80, 100}) {
+            assertThatThrownBy(() -> service.createRoom("HOST1", "Host", "POOL_101", 2, badPoolStake))
+                    .as("POOL_101 stake " + badPoolStake)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Invalid stake");
+        }
+        for (int badRummy21Stake : new int[]{0, 80, 100}) {
+            assertThatThrownBy(() -> service.createRoom("HOST1", "Host", "RUMMY_21", 2, badRummy21Stake))
+                    .as("RUMMY_21 stake " + badRummy21Stake)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("Invalid stake");
+        }
 
-        Map<String, Object> freeRoom = service.createRoom("HOST1", "Host", "POINTS_13", 2, 0);
-        assertThat(freeRoom.get("success")).isEqualTo(true);
+        Map<String, Object> minRoom = service.createRoom("HOST1", "Host", "POINTS_13", 2, 80);
+        assertThat(minRoom.get("success")).isEqualTo(true);
+
+        Map<String, Object> highRoom = service.createRoom("HOST2", "Host 2", "POINTS_13", 2, 4000);
+        assertThat(highRoom.get("success")).isEqualTo(true);
+
+        Map<String, Object> poolRoom = service.createRoom("HOST3", "Host 3", "POOL_101", 2, 200);
+        assertThat(poolRoom.get("success")).isEqualTo(true);
+
+        Map<String, Object> rummy21Room = service.createRoom("HOST4", "Host 4", "RUMMY_21", 2, 120);
+        assertThat(rummy21Room.get("success")).isEqualTo(true);
     }
 
     @Test

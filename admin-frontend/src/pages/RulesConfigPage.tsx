@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../api/client';
-import { Sliders, CheckCircle, RefreshCw, Save } from 'lucide-react';
+import { Sliders, CheckCircle, RefreshCw } from 'lucide-react';
+import { LobbyFeatureControlsPanel } from '../components/LobbyFeatureToggle';
 
 export const RulesConfigPage: React.FC = () => {
   const [configs, setConfigs] = useState<Record<string, any>>({});
@@ -68,6 +69,8 @@ export const RulesConfigPage: React.FC = () => {
           <span>{saveStatus}</span>
         </div>
       )}
+
+      <LobbyFeatureControlsPanel />
 
       {loading ? (
         <div style={{ color: 'var(--text-muted)', padding: '24px' }}>Loading active ruleset parameters...</div>

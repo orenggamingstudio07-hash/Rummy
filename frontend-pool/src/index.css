@@ -4559,6 +4559,12 @@ h1, h2, h3, h4, .font-display {
   margin: 0 auto;
 }
 
+.variant-cards-row:has(> .variant-banner:only-child),
+.variant-cards-row.variant-cards-row--single {
+  grid-template-columns: minmax(0, min(250px, 72vw));
+  justify-content: center;
+}
+
 .variant-banner {
   position: relative;
   display: block;
@@ -5364,6 +5370,16 @@ h1, h2, h3, h4, .font-display {
   }
 }
 
+@media (min-height: 520px) {
+  .lobby-main.lobby-main--variants:has(.variant-cards-row > .variant-banner:only-child),
+  .lobby-main.lobby-main--variants.lobby-main--single-card {
+    justify-content: center;
+    justify-content: safe center;
+    padding-top: 16px;
+    padding-bottom: clamp(56px, 10vh, 80px);
+  }
+}
+
 /* Stake / configure popup: fit viewport â€” no page scroller */
 .lobby-main:has(.stake-screen) {
   overflow: hidden;
@@ -5947,6 +5963,7 @@ h1, h2, h3, h4, .font-display {
   color: #fff;
   font-size: clamp(14px, 2.6dvh, 20px);
   font-weight: 800;
+  white-space: nowrap;
   display: grid;
   place-items: center;
 }
@@ -6885,6 +6902,12 @@ h1, h2, h3, h4, .font-display {
   .variant-cards-row {
     gap: 8px;
     grid-template-columns: 1fr 1fr;
+  }
+
+  .variant-cards-row:has(> .variant-banner:only-child),
+  .variant-cards-row.variant-cards-row--single {
+    grid-template-columns: minmax(0, min(240px, 70vw));
+    justify-content: center;
   }
 
   .variant-banner {

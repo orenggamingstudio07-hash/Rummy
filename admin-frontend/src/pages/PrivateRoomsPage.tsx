@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { SingleFeatureVisibilitySwitch } from '../components/LobbyFeatureToggle';
 import {
   DoorOpen,
   RefreshCw,
@@ -179,9 +180,12 @@ export const PrivateRoomsPage: React.FC = () => {
             Monitor player-created rooms across all variants, track entry collections, platform rake profit, winner payouts, and refunds.
           </p>
         </div>
-        <button className="btn" onClick={fetchRooms} disabled={loading}>
-          <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <SingleFeatureVisibilitySwitch featureKey="privateRoomsEnabled" label="Private Room" />
+          <button className="btn" onClick={fetchRooms} disabled={loading}>
+            <RefreshCw size={14} className={loading ? 'spin' : ''} /> Refresh
+          </button>
+        </div>
       </div>
 
       {/* Notifications */}

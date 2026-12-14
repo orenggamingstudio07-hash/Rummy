@@ -44,6 +44,7 @@ import { FullscreenToggle, toggleFullscreen } from './FullscreenToggle';
 import { LandscapeGate, useLandscapeGate } from './LandscapeGate';
 import { soundEngine } from '../audio/soundEngine';
 import { getApiBaseUrl } from '../utils/apiConfig';
+import { fetchPublicServerConfig } from '../utils/lobbyFeatures';
 import { authFetch, exitToOperatorLobby, formatCurrencySymbol } from '../utils/authClient';
 import { tryLockLandscape } from '../hooks/useRequiresLandscape';
 import { preloadTableShell } from '../utils/preloadTableShell';
@@ -56,18 +57,17 @@ export type VariantType = 'POINTS' | 'POOL' | 'DEALS' | 'RUMMY_21';
 const isTwoPlayerOnly = (rulesetId: string) => rulesetId === 'DEALS_2' || rulesetId === 'DEALS_RUMMY';
 
 const POINT_VALUE_TIERS = [
-  { pt: 0.05, entry: 4 },
-  { pt: 0.1, entry: 8 },
-  { pt: 0.25, entry: 20 },
-  { pt: 0.5, entry: 40 },
-  { pt: 1.0, entry: 80 },
-  { pt: 2.0, entry: 160 },
-  { pt: 5.0, entry: 400 },
+  { pt: 1, entry: 80 },
+  { pt: 2, entry: 160 },
+  { pt: 5, entry: 400 },
+  { pt: 10, entry: 800 },
+  { pt: 25, entry: 2000 },
+  { pt: 50, entry: 4000 },
 ];
 
-const POOL_ENTRY_OPTIONS = [10, 25, 50, 100, 250];
-const DEALS_ENTRY_OPTIONS = [10, 25, 50, 100];
-const RUMMY_21_ENTRY_OPTIONS = [25, 50, 100, 250];
+const POOL_ENTRY_OPTIONS = [200, 500, 1000, 2000, 5000];
+const DEALS_ENTRY_OPTIONS = [200, 500, 1000, 2000, 5000];
+const RUMMY_21_ENTRY_OPTIONS = [120, 240, 600, 1200, 2400];
 
 const VARIANT_BANNERS: Array<{
   id: VariantType;
@@ -167,6 +167,8 @@ export const LobbyScreen: React.FC = () => {
     setSessionInvalidInfo,
     insufficientBalanceInfo,
     setInsufficientBalanceInfo,
+    lobbyFeatures,
+    setLobbyFeatures,
   } = useGameStore(
     useShallow((s) => ({
       displayName: s.displayName,
@@ -190,8 +192,13 @@ export const LobbyScreen: React.FC = () => {
       setSessionInvalidInfo: s.setSessionInvalidInfo,
       insufficientBalanceInfo: s.insufficientBalanceInfo,
       setInsufficientBalanceInfo: s.setInsufficientBalanceInfo,
+      lobbyFeatures: s.lobbyFeatures,
+      setLobbyFeatures: s.setLobbyFeatures,
     }))
   );
+
+  const tournamentsEnabled = lobbyFeatures.tournamentsEnabled;
+  const privateRoomsEnabled = lobbyFeatures.privateRoomsEnabled;
 
   const [localName, setLocalName] = useState(displayName);
   const [isEditingName, setIsEditingName] = useState(false);
@@ -374,24 +381,85 @@ export const LobbyScreen: React.FC = () => {
   const inWaitingLobby =
     (lobbyTab === 'TOURNAMENTS' && waitingTournamentId !== null) ||
     (lobbyTab === 'PRIVATE' && activePrivateRoomCode !== null);
+  const visibleBannerCount =
+    VARIANT_BANNERS.length + (tournamentsEnabled ? 1 : 0) + (privateRoomsEnabled ? 1 : 0);
+  const isSingleVariantHub =
+    lobbyTab === 'CASH' &&
+    currentPage === 'SELECT_VARIANT' &&
+    !inWaitingLobby &&
+    visibleBannerCount === 1;
+
+  useEffect(() => {
+    let cancelled = false;
+    let inFlight = false;
+    const syncFeatures = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const cfg = await fetchPublicServerConfig(3500);
+        if (!cancelled && cfg) {
+          setLobbyFeatures({
+            tournamentsEnabled: cfg.tournamentsEnabled,
+            privateRoomsEnabled: cfg.privateRoomsEnabled,
+            loaded: true,
+          });
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+    void syncFeatures();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void syncFeatures();
+    };
+    const id = window.setInterval(() => {
+      if (!document.hidden) void syncFeatures();
+    }, 10000);
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [setLobbyFeatures]);
+
+  useEffect(() => {
+    if (!lobbyFeatures.loaded) return;
+    if (!tournamentsEnabled && lobbyTab === 'TOURNAMENTS' && !waitingTournamentId && !hasPendingTournament) {
+      setLobbyTab('CASH');
+    }
+    if (!privateRoomsEnabled && lobbyTab === 'PRIVATE' && !activePrivateRoomCode) {
+      setLobbyTab('CASH');
+    }
+  }, [
+    lobbyFeatures.loaded,
+    tournamentsEnabled,
+    privateRoomsEnabled,
+    lobbyTab,
+    waitingTournamentId,
+    hasPendingTournament,
+    activePrivateRoomCode,
+  ]);
 
   // Variant & Mode selection
   const [selectedVariant, setSelectedVariant] = useState<VariantType>('POINTS');
   const [selectedPlayers, setSelectedPlayers] = useState<number>(2);
 
   // Points Rummy Config
-  const [ptIndex, setPtIndex] = useState<number>(1); // default 0.1 pt -> ₹8 entry fee
+  const [ptIndex, setPtIndex] = useState<number>(0); // default ₹1/pt -> ₹80 entry fee
 
   // Pool Rummy Config
   const [poolSubVariant, setPoolSubVariant] = useState<'POOL_101' | 'POOL_201'>('POOL_101');
-  const [poolEntry, setPoolEntry] = useState<number>(25);
+  const [poolEntry, setPoolEntry] = useState<number>(200);
 
   // Deals Rummy Config
   const [dealsSubVariant, setDealsSubVariant] = useState<'DEALS_2' | 'DEALS_3'>('DEALS_2');
-  const [dealsEntry, setDealsEntry] = useState<number>(25);
+  const [dealsEntry, setDealsEntry] = useState<number>(200);
 
   // 21-Card Rummy Config
-  const [rummy21Entry, setRummy21Entry] = useState<number>(50);
+  const [rummy21Entry, setRummy21Entry] = useState<number>(120);
 
   // Matchmaking State
   const [isMatchmaking, setIsMatchmaking] = useState(false);
@@ -404,9 +472,9 @@ export const LobbyScreen: React.FC = () => {
 
   // Resolve current active stake and rulesetId
   let activeRulesetId = 'POINTS_13';
-  let activeEntryFee = 8;
+  let activeEntryFee = 80;
   let activeVariantTitle = 'Point Rummy';
-  let activePointValue: number | null = 0.1;
+  let activePointValue: number | null = 1;
 
   if (selectedVariant === 'POINTS') {
     activeRulesetId = 'POINTS_13';
@@ -821,7 +889,7 @@ export const LobbyScreen: React.FC = () => {
 
       {/* Main Container */}
       <main
-        className={`lobby-main${currentPage === 'SELECT_VARIANT' && !inWaitingLobby ? ' lobby-main--variants' : currentPage === 'HISTORY' || currentPage === 'NOTIFICATIONS' ? ' lobby-main--history' : ''}`}
+        className={`lobby-main${currentPage === 'SELECT_VARIANT' && !inWaitingLobby ? ` lobby-main--variants${isSingleVariantHub ? ' lobby-main--single-card' : ''}` : currentPage === 'HISTORY' || currentPage === 'NOTIFICATIONS' ? ' lobby-main--history' : ''}`}
       >
         <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', color: '#94a3b8', fontSize: 13 }}>Loading…</div>}>
         {rematchNotice && isMatchmaking && (
@@ -882,7 +950,9 @@ export const LobbyScreen: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="variant-cards-row">
+                <div
+                  className={`variant-cards-row${visibleBannerCount === 1 ? ' variant-cards-row--single' : ''}`}
+                >
                   {VARIANT_BANNERS.map((v) => (
                     <button
                       key={v.id}
@@ -896,37 +966,41 @@ export const LobbyScreen: React.FC = () => {
                     </button>
                   ))}
 
-                  <button
-                    type="button"
-                    id="card-select-tournaments"
-                    className="variant-banner"
-                    aria-label="Point Rummy Tournaments"
-                    onClick={() => {
-                      soundEngine.play('click');
-                      setLobbyTab('TOURNAMENTS');
-                    }}
-                  >
-                    <img src="/mode-tournaments.webp" alt="Point Rummy Tournament" decoding="async" />
-                  </button>
+                  {tournamentsEnabled && (
+                    <button
+                      type="button"
+                      id="card-select-tournaments"
+                      className="variant-banner"
+                      aria-label="Point Rummy Tournaments"
+                      onClick={() => {
+                        soundEngine.play('click');
+                        setLobbyTab('TOURNAMENTS');
+                      }}
+                    >
+                      <img src="/mode-tournaments.webp" alt="Point Rummy Tournament" decoding="async" />
+                    </button>
+                  )}
 
-                  <button
-                    type="button"
-                    id="card-select-private-room"
-                    className="variant-banner"
-                    aria-label="Private Room"
-                    onClick={() => {
-                      soundEngine.play('click');
-                      setLobbyTab('PRIVATE');
-                    }}
-                  >
-                    <img src="/mode-private-room.webp" alt="Private Room" decoding="async" />
-                  </button>
+                  {privateRoomsEnabled && (
+                    <button
+                      type="button"
+                      id="card-select-private-room"
+                      className="variant-banner"
+                      aria-label="Private Room"
+                      onClick={() => {
+                        soundEngine.play('click');
+                        setLobbyTab('PRIVATE');
+                      }}
+                    >
+                      <img src="/mode-private-room.webp" alt="Private Room" decoding="async" />
+                    </button>
+                  )}
                 </div>
               </>
             )}
 
             {/* ── Tournaments tab ── */}
-            {lobbyTab === 'TOURNAMENTS' && (
+            {lobbyTab === 'TOURNAMENTS' && (tournamentsEnabled || waitingTournamentId !== null || hasPendingTournament) && (
               <TournamentLobby
                 playerId={playerId ?? undefined}
                 operatorId={undefined}
@@ -937,7 +1011,7 @@ export const LobbyScreen: React.FC = () => {
             )}
 
             {/* ── Private Room tab ── */}
-            {lobbyTab === 'PRIVATE' && (
+            {lobbyTab === 'PRIVATE' && (privateRoomsEnabled || activePrivateRoomCode !== null) && (
               <PrivateRoomLobby
                 playerId={playerId ?? undefined}
                 activeRoomCode={activePrivateRoomCode}
@@ -1112,8 +1186,8 @@ export const LobbyScreen: React.FC = () => {
                       }
                     />
                     <div className="stake-range">
-                      <span>₹0.10 (₹8 Fee)</span>
-                      <span>₹5.0 (₹400 Fee)</span>
+                      <span>₹{POINT_VALUE_TIERS[0].pt} (₹{POINT_VALUE_TIERS[0].entry} Fee)</span>
+                      <span>₹{POINT_VALUE_TIERS[POINT_VALUE_TIERS.length - 1].pt} (₹{POINT_VALUE_TIERS[POINT_VALUE_TIERS.length - 1].entry} Fee)</span>
                     </div>
                   </div>
                   <div className="stake-winnings-hint" style={{ fontSize: 13, color: '#fef08a', fontWeight: 700, marginTop: 10, textAlign: 'center' }}>
@@ -1380,16 +1454,17 @@ export const LobbyScreen: React.FC = () => {
           <HistoryPage
             onBack={() => setCurrentPage('SELECT_VARIANT')}
             allowedRulesets={['POINTS_13']}
+            showTournaments={tournamentsEnabled}
           />
         )}
 
         {currentPage === 'NOTIFICATIONS' && (
           <NotificationsPage
             onBack={() => setCurrentPage('SELECT_VARIANT')}
-            onOpenTournaments={() => {
+            onOpenTournaments={tournamentsEnabled ? () => {
               setLobbyTab('TOURNAMENTS');
               setCurrentPage('SELECT_VARIANT');
-            }}
+            } : undefined}
             onUnreadChange={setUnreadNotifCount}
           />
         )}

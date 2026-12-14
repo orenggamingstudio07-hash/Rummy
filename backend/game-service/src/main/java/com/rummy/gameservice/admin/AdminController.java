@@ -1,6 +1,8 @@
 package com.rummy.gameservice.admin;
 
+import com.rummy.gameservice.config.LobbyFeatureService;
 import com.rummy.gameservice.lifecycle.GracefulDrainLifecycle;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -17,10 +19,16 @@ public class AdminController {
 
     private final AdminMetricsService adminMetricsService;
     private final GracefulDrainLifecycle drainLifecycle;
+    private LobbyFeatureService lobbyFeatureService;
 
     public AdminController(AdminMetricsService adminMetricsService, GracefulDrainLifecycle drainLifecycle) {
         this.adminMetricsService = Objects.requireNonNull(adminMetricsService);
         this.drainLifecycle = Objects.requireNonNull(drainLifecycle);
+    }
+
+    @Autowired(required = false)
+    public void setLobbyFeatureService(LobbyFeatureService lobbyFeatureService) {
+        this.lobbyFeatureService = lobbyFeatureService;
     }
 
     @GetMapping("/diagnostics")
@@ -60,5 +68,29 @@ public class AdminController {
                 "status", "OPERATIONAL",
                 "timestamp", java.time.Instant.now().toString()
         ));
+    }
+
+    @GetMapping("/lobby-features")
+    public ResponseEntity<Map<String, Object>> getLobbyFeatures() {
+        LobbyFeatureService.LobbyFeatures features = lobbyFeatureService != null
+                ? lobbyFeatureService.getFeatures()
+                : new LobbyFeatureService.LobbyFeatures(true, true, null, null);
+        return ResponseEntity.ok(features.toMap());
+    }
+
+    @PutMapping("/lobby-features")
+    public ResponseEntity<Map<String, Object>> updateLobbyFeatures(@RequestBody Map<String, Object> body) {
+        Boolean trn = body.get("tournamentsEnabled") instanceof Boolean b ? b : null;
+        Boolean prv = body.get("privateRoomsEnabled") instanceof Boolean b ? b : null;
+        String updatedBy = body.get("updatedBy") != null ? String.valueOf(body.get("updatedBy")) : "admin";
+        if (lobbyFeatureService == null) {
+            return ResponseEntity.ok(new LobbyFeatureService.LobbyFeatures(
+                    trn == null || trn,
+                    prv == null || prv,
+                    java.time.Instant.now().toString(),
+                    updatedBy
+            ).toMap());
+        }
+        return ResponseEntity.ok(lobbyFeatureService.updateFeatures(trn, prv, updatedBy).toMap());
     }
 }

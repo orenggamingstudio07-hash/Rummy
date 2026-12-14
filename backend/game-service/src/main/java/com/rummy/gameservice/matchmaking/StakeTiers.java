@@ -14,10 +14,10 @@ import java.util.Set;
  */
 public final class StakeTiers {
 
-    private static final List<Integer> POINTS = List.of(4, 8, 20, 40, 80, 160, 400);
-    private static final List<Integer> POOL = List.of(10, 25, 50, 100, 250);
-    private static final List<Integer> DEALS = List.of(10, 25, 50, 100);
-    private static final List<Integer> RUMMY_21 = List.of(25, 50, 100, 250);
+    private static final List<Integer> POINTS = List.of(80, 160, 400, 800, 2000, 4000);
+    private static final List<Integer> POOL = List.of(200, 500, 1000, 2000, 5000);
+    private static final List<Integer> DEALS = List.of(200, 500, 1000, 2000, 5000);
+    private static final List<Integer> RUMMY_21 = List.of(120, 240, 600, 1200, 2400);
 
     private static final Map<String, List<Integer>> BY_RULESET = Map.of(
             "POINTS_13", POINTS,

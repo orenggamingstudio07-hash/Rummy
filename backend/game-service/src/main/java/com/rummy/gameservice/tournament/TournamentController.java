@@ -1,5 +1,6 @@
 package com.rummy.gameservice.tournament;
 
+import com.rummy.gameservice.config.LobbyFeatureService;
 import com.rummy.gameservice.operator.OperatorController;
 import com.rummy.gameservice.operator.OperatorLaunchService;
 import com.rummy.gameservice.operator.OperatorWalletException;
@@ -27,10 +28,16 @@ public class TournamentController {
     private final TournamentService tournamentService;
     private final VariantAccessPolicy variantPolicy;
     private OperatorLaunchService operatorLaunches;
+    private LobbyFeatureService lobbyFeatureService;
 
     @Autowired(required = false)
     public void setOperatorLaunches(OperatorLaunchService operatorLaunches) {
         this.operatorLaunches = operatorLaunches;
+    }
+
+    @Autowired(required = false)
+    public void setLobbyFeatureService(LobbyFeatureService lobbyFeatureService) {
+        this.lobbyFeatureService = lobbyFeatureService;
     }
 
     public TournamentController(TournamentService tournamentService) {
@@ -51,6 +58,9 @@ public class TournamentController {
             @RequestParam(required = false) String playerId,
             @RequestParam(required = false) String variant) {
         String resolvedId = AuthenticatedPlayer.resolve(request, playerId);
+        if (lobbyFeatureService != null && !lobbyFeatureService.isTournamentsEnabled()) {
+            return ResponseEntity.ok(Map.of("success", true, "disabled", true, "tournaments", List.of()));
+        }
         List<Map<String, Object>> list = tournamentService.listPublicTournaments(resolvedId, variant);
         if (variantPolicy != null) {
             VariantAccessPolicy.FilterScope scope = variantPolicy.resolveScope(request, variant);
@@ -109,6 +119,13 @@ public class TournamentController {
         try {
             String requestedId = body.get("playerId") != null ? String.valueOf(body.get("playerId")) : null;
             playerId = AuthenticatedPlayer.resolve(request, requestedId);
+            if (lobbyFeatureService != null && !lobbyFeatureService.isTournamentsEnabled()) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                        "success", false,
+                        "error", "FEATURE_DISABLED",
+                        "message", "Tournaments are currently disabled by the administrator."
+                ));
+            }
             ResponseEntity<Map<String, Object>> denied = rejectIfDisallowed(
                     request, tournamentService.getTournamentVariant(tournamentId).orElse(null));
             if (denied != null) {

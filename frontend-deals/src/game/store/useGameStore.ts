@@ -16,6 +16,7 @@ import {
 import { persistAvatarId, readOrCreateAvatarId } from '../utils/avatarUtils';
 import { getCloseUrl, getCurrencyCode, getLangCode, type SessionInvalidDetail } from '../utils/authClient';
 import type { InsufficientBalanceInfo } from '../components/InsufficientBalanceModal';
+import type { LobbyFeatureFlags } from '../utils/lobbyFeatures';
 
 export interface DrawVisualStage {
   cardId: string;
@@ -62,6 +63,7 @@ interface GameStoreState {
   startAfterDropQueued: boolean;
   tableTransitionMessage: string | null;
   insufficientBalanceInfo: InsufficientBalanceInfo | null;
+  lobbyFeatures: LobbyFeatureFlags;
 
   // Actions
   setWalletBalance: (balance: number | null) => void;
@@ -98,6 +100,7 @@ interface GameStoreState {
   setStartAfterDropQueued: (queued: boolean) => void;
   setTableTransitionMessage: (msg: string | null) => void;
   setInsufficientBalanceInfo: (info: InsufficientBalanceInfo | null) => void;
+  setLobbyFeatures: (features: Partial<LobbyFeatureFlags>) => void;
 }
 
 function buildVisualGroup(
@@ -281,6 +284,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   startAfterDropQueued: false,
   tableTransitionMessage: null,
   insufficientBalanceInfo: null,
+  lobbyFeatures: {
+    tournamentsEnabled: false,
+    privateRoomsEnabled: false,
+    loaded: false,
+  },
 
   setWalletBalance: (balance) => set({ walletBalance: balance }),
   setSimulatedLandscape: (enabled) =>
@@ -774,6 +782,26 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setStartAfterDropQueued: (queued) => set({ startAfterDropQueued: queued }),
   setTableTransitionMessage: (msg) => set({ tableTransitionMessage: msg }),
   setInsufficientBalanceInfo: (info) => set({ insufficientBalanceInfo: info }),
+  setLobbyFeatures: (features) =>
+    set((state) => {
+      const nextTrn = features.tournamentsEnabled ?? state.lobbyFeatures.tournamentsEnabled;
+      const nextPrv = features.privateRoomsEnabled ?? state.lobbyFeatures.privateRoomsEnabled;
+      const nextLoaded = features.loaded ?? state.lobbyFeatures.loaded;
+      if (
+        state.lobbyFeatures.tournamentsEnabled === nextTrn &&
+        state.lobbyFeatures.privateRoomsEnabled === nextPrv &&
+        state.lobbyFeatures.loaded === nextLoaded
+      ) {
+        return state;
+      }
+      return {
+        lobbyFeatures: {
+          tournamentsEnabled: nextTrn,
+          privateRoomsEnabled: nextPrv,
+          loaded: nextLoaded,
+        },
+      };
+    }),
 }));
 
 if (typeof window !== 'undefined') {

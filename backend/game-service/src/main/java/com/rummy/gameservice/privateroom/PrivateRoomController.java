@@ -1,5 +1,6 @@
 package com.rummy.gameservice.privateroom;
 
+import com.rummy.gameservice.config.LobbyFeatureService;
 import com.rummy.gameservice.operator.OperatorController;
 import com.rummy.gameservice.operator.OperatorLaunchService;
 import com.rummy.gameservice.operator.OperatorWalletException;
@@ -25,10 +26,16 @@ public class PrivateRoomController {
     private final PrivateRoomService roomService;
     private final VariantAccessPolicy variantPolicy;
     private OperatorLaunchService operatorLaunches;
+    private LobbyFeatureService lobbyFeatureService;
 
     @Autowired(required = false)
     public void setOperatorLaunches(OperatorLaunchService operatorLaunches) {
         this.operatorLaunches = operatorLaunches;
+    }
+
+    @Autowired(required = false)
+    public void setLobbyFeatureService(LobbyFeatureService lobbyFeatureService) {
+        this.lobbyFeatureService = lobbyFeatureService;
     }
 
     public PrivateRoomController(PrivateRoomService roomService) {
@@ -49,13 +56,16 @@ public class PrivateRoomController {
             try {
                 String reqPlayerId = body.get("playerId") != null ? String.valueOf(body.get("playerId")) : null;
                 playerId = AuthenticatedPlayer.resolve(request, reqPlayerId);
+                if (lobbyFeatureService != null && !lobbyFeatureService.isPrivateRoomsEnabled()) {
+                    return featureDisabled("Private Rooms are currently disabled by the administrator.");
+                }
                 String displayName = body.get("displayName") != null ? String.valueOf(body.get("displayName")) : playerId;
                 String rulesetId = body.get("rulesetId") != null ? String.valueOf(body.get("rulesetId")) : "POINTS_13";
                 if (variantPolicy != null && !variantPolicy.isRulesetAllowed(request, rulesetId)) {
                     return forbiddenVariant("This game variant is not enabled on this frontend.");
                 }
                 int maxPlayers = body.get("maxPlayers") != null ? ((Number) body.get("maxPlayers")).intValue() : 6;
-                int stakeTier = body.get("stakeTier") != null ? ((Number) body.get("stakeTier")).intValue() : 0;
+                int stakeTier = body.get("stakeTier") != null ? ((Number) body.get("stakeTier")).intValue() : -1;
 
                 return ResponseEntity.ok(roomService.createRoom(playerId, displayName, rulesetId, maxPlayers, stakeTier));
             } catch (InsufficientBalanceException e) {
@@ -83,6 +93,9 @@ public class PrivateRoomController {
         try {
             String reqPlayerId = (body != null && body.get("playerId") != null) ? String.valueOf(body.get("playerId")) : null;
             playerId = AuthenticatedPlayer.resolve(request, reqPlayerId);
+            if (lobbyFeatureService != null && !lobbyFeatureService.isPrivateRoomsEnabled()) {
+                return featureDisabled("Private Rooms are currently disabled by the administrator.");
+            }
             String displayName = (body != null && body.get("displayName") != null) ? String.valueOf(body.get("displayName")) : playerId;
             java.util.List<String> requested = null;
             if (body != null && body.get("allowedRulesets") instanceof java.util.Collection<?> rawList) {
@@ -260,6 +273,14 @@ public class PrivateRoomController {
         return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
                 "success", false,
                 "error", "VARIANT_NOT_ALLOWED",
+                "message", message
+        ));
+    }
+
+    private static ResponseEntity<Map<String, Object>> featureDisabled(String message) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of(
+                "success", false,
+                "error", "FEATURE_DISABLED",
                 "message", message
         ));
     }

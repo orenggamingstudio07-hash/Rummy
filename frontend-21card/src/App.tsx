@@ -32,6 +32,7 @@ import {
   type SessionInvalidDetail,
 } from './game/utils/authClient';
 import { getApiBaseUrl } from './game/utils/apiConfig';
+import { fetchPublicServerConfig } from './game/utils/lobbyFeatures';
 
 interface SessionProblem {
   kind: 'none' | 'expired-link' | 'session-invalid';
@@ -155,30 +156,23 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 4000);
-    fetch(`${getApiBaseUrl()}/api/auth/config`, { signal: controller.signal })
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.mockOperatorEnabled) {
-          setMockEnabled(true);
-        }
-        if (data?.mockOperatorKeyRequired) {
-          setMockKeyRequired(true);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, []);
-
-  useEffect(() => {
     installSoundUnlock();
     preloadLobbyArt();
     let cancelled = false;
     let hasSession = false;
+
+    const configPromise = fetchPublicServerConfig(3000).then((cfg) => {
+      if (!cfg) return;
+      if (!cancelled) {
+        if (cfg.mockOperatorEnabled) setMockEnabled(true);
+        if (cfg.mockOperatorKeyRequired) setMockKeyRequired(true);
+      }
+      useGameStore.getState().setLobbyFeatures({
+        tournamentsEnabled: cfg.tournamentsEnabled,
+        privateRoomsEnabled: cfg.privateRoomsEnabled,
+        loaded: true,
+      });
+    });
 
     (async () => {
       try {
@@ -246,6 +240,7 @@ export function App() {
           }
         }
       } finally {
+        await configPromise;
         // Always connect + finish boot — even if effect was cancelled (Strict Mode)
         if (hasSession) {
           socketClient.connect();

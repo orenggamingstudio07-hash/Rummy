@@ -5,7 +5,12 @@ import { getVariantMetrics } from '../controllers/variantController';
 import { getLiveTables, terminateTable } from '../controllers/tableController';
 import { getGameReplay } from '../controllers/replayController';
 import { getGameDetails } from '../controllers/gameDetailController';
-import { getRulesetConfigs, updateRulesetConfig } from '../controllers/configController';
+import {
+  getRulesetConfigs,
+  updateRulesetConfig,
+  getLobbyFeatures,
+  updateLobbyFeatures,
+} from '../controllers/configController';
 import {
   listTournaments,
   getTournament,
@@ -52,6 +57,10 @@ router.get('/replay/:gameId', authMiddleware, getGameReplay);
 // Rules & Rake configuration
 router.get('/config/rulesets', authMiddleware, getRulesetConfigs);
 router.put('/config/rulesets/:variantId', authMiddleware, requireRole('SUPER_ADMIN'), updateRulesetConfig);
+
+// User Lobby Feature Visibility (Tournaments & Private Rooms)
+router.get('/config/lobby-features', authMiddleware, getLobbyFeatures);
+router.put('/config/lobby-features', authMiddleware, requireRole('SUPER_ADMIN', 'GAME_OPERATOR'), updateLobbyFeatures);
 
 // ── Tournament Management ────────────────────────────────────────────────────
 // Admin-only management routes

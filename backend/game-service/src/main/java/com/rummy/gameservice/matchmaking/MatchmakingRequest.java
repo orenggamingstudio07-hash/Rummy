@@ -10,7 +10,7 @@ public class MatchmakingRequest {
     private String playerName;
     private String avatarId;
     private String rulesetId = "INDIAN_POINTS";
-    private int stakeTier = 100;
+    private int stakeTier = 80;
     private int maxPlayers = 2;
     private boolean allowAiFallback = true;
     private boolean fastMatch = false;

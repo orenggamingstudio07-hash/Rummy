@@ -98,9 +98,9 @@ class PrivateRoomPubgFlowTest {
     }
 
     @Test
-    @DisplayName("Free room: requires guest ready, resets to WAITING lobby after match finish, and plays Match 2")
-    void freeRoomReturnsToLobbyAndPlaysSecondMatch() {
-        Map<String, Object> created = roomService.createRoom("HOST1", "Host", "POINTS_13", 4, 0);
+    @DisplayName("Minimum ₹80 room: requires guest ready, resets to WAITING lobby after match finish, and plays Match 2")
+    void minStakeRoomReturnsToLobbyAndPlaysSecondMatch() {
+        Map<String, Object> created = roomService.createRoom("HOST1", "Host", "POINTS_13", 4, 80);
         String code = (String) ((Map<?, ?>) created.get("room")).get("roomCode");
 
         roomService.joinRoom(code, "GUEST1", "Guest One");
@@ -160,13 +160,13 @@ class PrivateRoomPubgFlowTest {
     @Test
     @DisplayName("Paid room: Match 1 settles & archives, Match 2 debits fresh stakes on Ready and Host Start")
     void paidRoomSettlesMatch1AndEscrowsMatch2OnReadyAndStart() {
-        Map<String, Object> created = roomService.createRoom("HOST1", "Host", "POINTS_13", 2, 20);
+        Map<String, Object> created = roomService.createRoom("HOST1", "Host", "POINTS_13", 2, 80);
         String code = (String) ((Map<?, ?>) created.get("room")).get("roomCode");
         roomService.joinRoom(code, "GUEST1", "Guest One");
 
-        // Match 1 entry debited: 1000 - 20 = 980 each
-        assertThat(walletService.getOrCreateWallet("HOST1").getBalance()).isEqualByComparingTo("980");
-        assertThat(walletService.getOrCreateWallet("GUEST1").getBalance()).isEqualByComparingTo("980");
+        // Match 1 entry debited: 1000 - 80 = 920 each
+        assertThat(walletService.getOrCreateWallet("HOST1").getBalance()).isEqualByComparingTo("920");
+        assertThat(walletService.getOrCreateWallet("GUEST1").getBalance()).isEqualByComparingTo("920");
 
         roomService.setReady(code, "GUEST1", true);
         String table1 = (String) roomService.startRoom(code, "HOST1").get("tableId");
@@ -195,29 +195,29 @@ class PrivateRoomPubgFlowTest {
         BigDecimal hostBalBeforeM2 = walletService.getOrCreateWallet("HOST1").getBalance();
         BigDecimal guestBalBeforeM2 = walletService.getOrCreateWallet("GUEST1").getBalance();
 
-        // Guest readies for Match 2 -> ₹20 debited for Match 2
+        // Guest readies for Match 2 -> ₹80 debited for Match 2
         roomService.setReady(code, "GUEST1", true);
         assertThat(walletService.getOrCreateWallet("GUEST1").getBalance())
-                .isEqualByComparingTo(guestBalBeforeM2.subtract(BigDecimal.valueOf(20)));
+                .isEqualByComparingTo(guestBalBeforeM2.subtract(BigDecimal.valueOf(80)));
         // Toggling unready & ready again must NOT double-debit
         roomService.setReady(code, "GUEST1", false);
         roomService.setReady(code, "GUEST1", true);
         assertThat(walletService.getOrCreateWallet("GUEST1").getBalance())
-                .isEqualByComparingTo(guestBalBeforeM2.subtract(BigDecimal.valueOf(20)));
+                .isEqualByComparingTo(guestBalBeforeM2.subtract(BigDecimal.valueOf(80)));
 
-        // Host starts Match 2 -> ₹20 debited for Host and Match 2 starts on _M2
+        // Host starts Match 2 -> ₹80 debited for Host and Match 2 starts on _M2
         String table2 = (String) roomService.startRoom(code, "HOST1").get("tableId");
         assertThat(table2).isEqualTo("TBL_PRV_" + code + "_M2");
         assertThat(walletService.getOrCreateWallet("HOST1").getBalance())
-                .isEqualByComparingTo(hostBalBeforeM2.subtract(BigDecimal.valueOf(20)));
+                .isEqualByComparingTo(hostBalBeforeM2.subtract(BigDecimal.valueOf(80)));
     }
 
     @Test
     @DisplayName("Paid room Match 2: insufficient host balance throws 402 without breaking guest escrow; guest leave refunds")
     void paidRoomMatch2HostInsufficientBalanceAndGuestRefund() {
-        // Give HOST_LOW only ₹25 (enough for Match 1, not Match 2)
-        walletService.credit("HOST_LOW", BigDecimal.valueOf(25), "TEST", "FUND_HL", null, "Fund", null);
-        String code = (String) ((Map<?, ?>) roomService.createRoom("HOST_LOW", "HostLow", "POOL_101", 2, 25).get("room")).get("roomCode");
+        // Give HOST_LOW only ₹200 (enough for Match 1, not Match 2)
+        walletService.credit("HOST_LOW", BigDecimal.valueOf(200), "TEST", "FUND_HL", null, "Fund", null);
+        String code = (String) ((Map<?, ?>) roomService.createRoom("HOST_LOW", "HostLow", "POOL_101", 2, 200).get("room")).get("roomCode");
         roomService.joinRoom(code, "GUEST1", "Guest One");
         roomService.setReady(code, "GUEST1", true);
 
@@ -235,12 +235,12 @@ class PrivateRoomPubgFlowTest {
         BigDecimal guestBalBeforeM2 = walletService.getOrCreateWallet("GUEST1").getBalance();
         roomService.setReady(code, "GUEST1", true);
         assertThat(walletService.getOrCreateWallet("GUEST1").getBalance())
-                .isEqualByComparingTo(guestBalBeforeM2.subtract(BigDecimal.valueOf(25)));
+                .isEqualByComparingTo(guestBalBeforeM2.subtract(BigDecimal.valueOf(200)));
 
         assertThatThrownBy(() -> roomService.startRoom(code, "HOST_LOW"))
                 .isInstanceOf(InsufficientBalanceException.class);
 
-        // Guest leaving Match 2 lobby gets full ₹25 refund
+        // Guest leaving Match 2 lobby gets full ₹200 refund
         roomService.leaveRoom(code, "GUEST1");
         assertThat(walletService.getOrCreateWallet("GUEST1").getBalance())
                 .isEqualByComparingTo(guestBalBeforeM2);
@@ -249,7 +249,7 @@ class PrivateRoomPubgFlowTest {
     @Test
     @DisplayName("Match 2: host leaving transfers host to returned guest; unreturned player is not blocked from joining another room")
     void hostTransferAndUnreturnedPlayerAutoCleanup() {
-        String code = (String) ((Map<?, ?>) roomService.createRoom("HOST1", "Host", "POINTS_13", 3, 0).get("room")).get("roomCode");
+        String code = (String) ((Map<?, ?>) roomService.createRoom("HOST1", "Host", "POINTS_13", 3, 80).get("room")).get("roomCode");
         roomService.joinRoom(code, "GUEST1", "Guest One");
         roomService.joinRoom(code, "GUEST2", "Guest Two");
         roomService.setReady(code, "GUEST1", true);
@@ -273,7 +273,7 @@ class PrivateRoomPubgFlowTest {
         assertThat(updated.getHostPlayerId()).isEqualTo("GUEST1");
 
         // Unreturned GUEST2 can create another room without being blocked
-        Map<String, Object> other = roomService.createRoom("GUEST2", "Guest Two", "POINTS_13", 2, 0);
+        Map<String, Object> other = roomService.createRoom("GUEST2", "Guest Two", "POINTS_13", 2, 80);
         assertThat(other.get("success")).isEqualTo(true);
         assertThat(updated.getPlayers()).extracting(PrivateRoomDocument.RoomPlayer::getPlayerId)
                 .containsExactly("GUEST1");
@@ -282,7 +282,7 @@ class PrivateRoomPubgFlowTest {
     @Test
     @DisplayName("PrivateRoom start coordinates waiting until joined guest connects so all players get WAITING -> IN_PROGRESS deal")
     void privateRoomWaitsForJoinedGuestBeforeDealing() throws Exception {
-        String code = (String) ((Map<?, ?>) roomService.createRoom("HOST1", "Host", "POINTS_13", 2, 0).get("room")).get("roomCode");
+        String code = (String) ((Map<?, ?>) roomService.createRoom("HOST1", "Host", "POINTS_13", 2, 80).get("room")).get("roomCode");
         roomService.joinRoom(code, "GUEST1", "Guest One");
         roomService.setReady(code, "GUEST1", true);
 

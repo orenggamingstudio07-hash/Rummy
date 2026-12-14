@@ -41,8 +41,8 @@ interface PrivateRoomData {
 }
 
 const VARIANTS = [
-  { id: 'POOL_101', label: 'Pool 101', stakes: [0, 10, 25, 50, 100, 250] },
-  { id: 'POOL_201', label: 'Pool 201', stakes: [0, 10, 25, 50, 100, 250] },
+  { id: 'POOL_101', label: 'Pool 101', stakes: [200, 500, 1000, 2000, 5000] },
+  { id: 'POOL_201', label: 'Pool 201', stakes: [200, 500, 1000, 2000, 5000] },
 ] as const;
 
 const ALLOWED_RULESETS = new Set<string>(VARIANTS.map((v) => v.id));
@@ -73,7 +73,7 @@ export const PrivateRoomLobby: React.FC<{
   const [mode, setMode] = useState<'CREATE' | 'JOIN'>('CREATE');
   const [rulesetId, setRulesetId] = useState<string>('POOL_101');
   const [maxPlayers, setMaxPlayers] = useState<number>(6);
-  const [stakeTier, setStakeTier] = useState<number>(25);
+  const [stakeTier, setStakeTier] = useState<number>(200);
   const [joinCode, setJoinCode] = useState('');
 
   const [room, setRoom] = useState<PrivateRoomData | null>(null);
@@ -208,7 +208,7 @@ export const PrivateRoomLobby: React.FC<{
     setRulesetId(id);
     const v = VARIANTS.find((x) => x.id === id);
     if (v && !v.stakes.includes(stakeTier as never)) {
-      setStakeTier(v.stakes[1] ?? 0);
+      setStakeTier(v.stakes[0] ?? 80);
     }
     if (id === 'DEALS_2') setMaxPlayers(2);
   };
@@ -668,7 +668,8 @@ export const PrivateRoomLobby: React.FC<{
   // ── CREATE / JOIN HUB ─────────────────────────────────────────────────────
   const rawStakeIdx = activeVariant.stakes.indexOf(stakeTier as never);
   const stakeIndex = rawStakeIdx >= 0 ? rawStakeIdx : 0;
-  const maxBuyIn = activeVariant.stakes[activeVariant.stakes.length - 1] ?? 0;
+  const minBuyIn = activeVariant.stakes[0] ?? 80;
+  const maxBuyIn = activeVariant.stakes[activeVariant.stakes.length - 1] ?? 80;
 
   return (
     <div className="prv-wrap">
@@ -748,9 +749,7 @@ export const PrivateRoomLobby: React.FC<{
                     <div className="prv-metric">
                       <div className="stake-metric-head">
                         <div className="stake-metric-title">Point Value</div>
-                        <div className="stake-metric-sub">
-                          {stakeTier === 0 ? 'Practice room' : 'Points per game'}
-                        </div>
+                        <div className="stake-metric-sub">Points per game</div>
                       </div>
                       <div className="stake-stepper">
                         <button
@@ -763,9 +762,7 @@ export const PrivateRoomLobby: React.FC<{
                           <Minus size={15} strokeWidth={3.5} />
                         </button>
                         <div className="stake-step-value prv-step-value">
-                          {stakeTier === 0
-                            ? 'Free'
-                            : `₹ ${stakeTier / 80 >= 1 ? (stakeTier / 80).toFixed(1) : (stakeTier / 80).toFixed(2)}`}
+                          {`₹ ${Number.isInteger(stakeTier / 80) ? stakeTier / 80 : (stakeTier / 80).toFixed(2)}`}
                         </div>
                         <button
                           type="button"
@@ -786,9 +783,7 @@ export const PrivateRoomLobby: React.FC<{
                     <div className="prv-metric">
                       <div className="stake-metric-head">
                         <div className="stake-metric-title">Buy-in / Max Loss</div>
-                        <div className="stake-metric-sub">
-                          {stakeTier === 0 ? 'No wallet stake' : 'Max buy-in liability'}
-                        </div>
+                        <div className="stake-metric-sub">Max buy-in liability</div>
                       </div>
                       <div className="stake-stepper">
                         <button
@@ -801,7 +796,7 @@ export const PrivateRoomLobby: React.FC<{
                           <Minus size={15} strokeWidth={3.5} />
                         </button>
                         <div className="stake-step-value prv-step-value">
-                          {stakeTier === 0 ? 'Free' : `₹ ${stakeTier}`}
+                          {`₹ ${stakeTier}`}
                         </div>
                         <button
                           type="button"
@@ -830,7 +825,7 @@ export const PrivateRoomLobby: React.FC<{
                       aria-label="Select Buy-in / Max Loss"
                       onChange={(e) => {
                         const idx = parseInt(e.target.value, 10);
-                        setStakeTier(activeVariant.stakes[idx] ?? 0);
+                        setStakeTier(activeVariant.stakes[idx] ?? minBuyIn);
                       }}
                       className="rummy-slider"
                       style={
@@ -840,8 +835,8 @@ export const PrivateRoomLobby: React.FC<{
                       }
                     />
                     <div className="stake-range">
-                      <span>Free</span>
-                      <span>₹{(maxBuyIn / 80).toFixed(1)} (₹{maxBuyIn} Fee)</span>
+                      <span>₹{minBuyIn / 80} (₹{minBuyIn} Fee)</span>
+                      <span>₹{maxBuyIn / 80} (₹{maxBuyIn} Fee)</span>
                     </div>
                   </div>
                 </div>
@@ -875,7 +870,7 @@ export const PrivateRoomLobby: React.FC<{
                         className={`prv-pill ${stakeTier === s ? 'active' : ''}`}
                         onClick={() => setStakeTier(s)}
                       >
-                        {s === 0 ? 'Free' : `₹${s}`}
+                        {`₹${s}`}
                       </button>
                     ))}
                   </div>
@@ -884,7 +879,7 @@ export const PrivateRoomLobby: React.FC<{
             )}
 
             <button type="button" className="prv-primary-btn" disabled={busy} onClick={handleCreate}>
-              <DoorOpen size={16} /> {busy ? 'Creating Room…' : stakeTier > 0 ? `Create Room · ₹${stakeTier}` : 'Create Free Room'}
+              <DoorOpen size={16} /> {busy ? 'Creating Room…' : `Create Room · ₹${stakeTier}`}
             </button>
           </div>
         ) : (

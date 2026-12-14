@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '../api/client';
+import { SingleFeatureVisibilitySwitch } from '../components/LobbyFeatureToggle';
 import {
   Trophy,
   Plus,
@@ -283,7 +284,8 @@ export const TournamentManagementPage: React.FC<{ variant?: TournamentVariant }>
             {meta.subtitle}
           </p>
         </div>
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <SingleFeatureVisibilitySwitch featureKey="tournamentsEnabled" label="Tournaments" />
           <button className="btn" onClick={fetchTournaments} title="Refresh">
             <RefreshCw size={14} />
             Refresh

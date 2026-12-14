@@ -1,5 +1,6 @@
 package com.rummy.gameservice.security;
 
+import com.rummy.gameservice.config.LobbyFeatureService;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +26,7 @@ public class AuthController {
     private final Duration sessionTtl;
     private final boolean mockOperatorEnabled;
     private final boolean mockOperatorKeyRequired;
+    private LobbyFeatureService lobbyFeatureService;
 
     @Autowired
     public AuthController(JwtService jwtService,
@@ -41,12 +43,21 @@ public class AuthController {
         this(jwtService, sessionTtlHours, mockOperatorEnabled, "");
     }
 
-    /** Public configuration for frontend features (e.g. test login visibility). */
+    @Autowired(required = false)
+    public void setLobbyFeatureService(LobbyFeatureService lobbyFeatureService) {
+        this.lobbyFeatureService = lobbyFeatureService;
+    }
+
+    /** Public configuration for frontend features (test login, tournaments & private rooms visibility). */
     @GetMapping("/config")
     public ResponseEntity<Map<String, Object>> publicConfig() {
+        boolean tournamentsEnabled = lobbyFeatureService == null || lobbyFeatureService.isTournamentsEnabled();
+        boolean privateRoomsEnabled = lobbyFeatureService == null || lobbyFeatureService.isPrivateRoomsEnabled();
         return ResponseEntity.ok(Map.of(
                 "mockOperatorEnabled", mockOperatorEnabled,
-                "mockOperatorKeyRequired", mockOperatorKeyRequired
+                "mockOperatorKeyRequired", mockOperatorKeyRequired,
+                "tournamentsEnabled", tournamentsEnabled,
+                "privateRoomsEnabled", privateRoomsEnabled
         ));
     }
 
