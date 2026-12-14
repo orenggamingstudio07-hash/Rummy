@@ -29,8 +29,33 @@ type SoundName =
   | 'join'
   | 'declare';
 
+type MusicTrackId = 'lobby' | 'table';
+
+interface MusicTrackConfig {
+  url: string;
+  baseVolume: number;
+  duckVolume: number;
+  startOffsetSec: number;
+}
+
 const MUTE_KEY = 'rummy_sound_muted';
 const VOICE_KEY = 'rummy_voice_enabled';
+const BGM_KEY = 'rummy_bgm_enabled';
+
+const MUSIC_TRACKS: Record<MusicTrackId, MusicTrackConfig> = {
+  lobby: {
+    url: '/sounds/lobby_music.mp3',
+    baseVolume: 0.24,
+    duckVolume: 0.08,
+    startOffsetSec: 0.28,
+  },
+  table: {
+    url: '/sounds/bg_music.mp3',
+    baseVolume: 0.22,
+    duckVolume: 0.07,
+    startOffsetSec: 0.18,
+  },
+};
 
 const SOUND_FILES = {
   'coin-click': ['/sounds/mixkit-arcade-game-jump-coin-216.wav'],
@@ -67,13 +92,25 @@ class SoundEngine {
   private lastDeclarePlay = 0;
   private lastSoundTimes: Partial<Record<SoundName, number>> = {};
   private voiceEnabled = true;
+  private bgMusicEnabled = true;
+  private musicAudios: Partial<Record<MusicTrackId, HTMLAudioElement>> = {};
+  private musicPlayTokens: Record<MusicTrackId, number> = { lobby: 0, table: 0 };
+  private musicWanted: MusicTrackId | null = null;
+  private musicVisibilityAttached = false;
+  private musicUnlockRetryHandler: (() => void) | null = null;
+  private musicReleaseTimers: Record<MusicTrackId, ReturnType<typeof setTimeout> | null> = {
+    lobby: null,
+    table: null,
+  };
+  private bgTempDuckUntilMs = 0;
+  private bgDuckTimer: ReturnType<typeof setTimeout> | null = null;
   private voiceBuffers: Map<string, AudioBuffer> = new Map();
   private voiceLoading: Map<string, Promise<AudioBuffer | null>> = new Map();
   private voicePreloadStarted = false;
   private activeVoiceSource: AudioBufferSourceNode | null = null;
   private activeVoiceAudio: HTMLAudioElement | null = null;
   private activeVoiceBusy = false;
-  private activeVoiceOnEnded: (() => void) | null = null;
+  private activeVoiceOnEnded: ((endedNaturally: boolean) => void) | null = null;
   private activeVoiceSlug: string | null = null;
   private declareVoiceActive = false;
   private voiceQueue: Array<{ slug: string; volume: number; onPlay?: () => void }> = [];
@@ -83,9 +120,11 @@ class SoundEngine {
     try {
       this.muted = localStorage.getItem(MUTE_KEY) === '1';
       this.voiceEnabled = localStorage.getItem(VOICE_KEY) !== '0';
+      this.bgMusicEnabled = localStorage.getItem(BGM_KEY) !== '0';
     } catch {
       this.muted = false;
       this.voiceEnabled = true;
+      this.bgMusicEnabled = true;
     }
 
     // Pre-initialize HTML5 audio fallback pool for instant zero-latency clicks & end-game sounds
@@ -122,6 +161,7 @@ class SoundEngine {
   setMuted(muted: boolean): void {
     this.muted = muted;
     if (muted) this.stopActiveVoice();
+    this.syncMusic();
     try {
       localStorage.setItem(MUTE_KEY, muted ? '1' : '0');
     } catch {
@@ -142,6 +182,7 @@ class SoundEngine {
   setVoiceEnabled(enabled: boolean): void {
     this.voiceEnabled = enabled;
     if (!enabled) this.stopActiveVoice();
+    this.syncMusic();
     try {
       localStorage.setItem(VOICE_KEY, enabled ? '1' : '0');
     } catch {
@@ -155,14 +196,39 @@ class SoundEngine {
     return this.voiceEnabled;
   }
 
-  private finishActiveVoiceCallback(): void {
+  isBgMusicEnabled(): boolean {
+    return this.bgMusicEnabled;
+  }
+
+  setBgMusicEnabled(enabled: boolean): void {
+    this.bgMusicEnabled = enabled;
+    if (!enabled) {
+      this.pauseMusicAudio('lobby', true);
+      this.pauseMusicAudio('table', true);
+    } else {
+      this.syncMusic();
+    }
+    try {
+      localStorage.setItem(BGM_KEY, enabled ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    if (enabled && !this.muted) this.play('click');
+  }
+
+  toggleBgMusic(): boolean {
+    this.setBgMusicEnabled(!this.bgMusicEnabled);
+    return this.bgMusicEnabled;
+  }
+
+  private finishActiveVoiceCallback(endedNaturally: boolean): void {
     const cb = this.activeVoiceOnEnded;
     this.activeVoiceOnEnded = null;
     this.activeVoiceSlug = null;
     this.declareVoiceActive = false;
     if (cb) {
       try {
-        cb();
+        cb(endedNaturally);
       } catch {
         // ignore listener errors
       }
@@ -175,7 +241,7 @@ class SoundEngine {
     if (clearQueue) {
       this.voiceQueue = [];
     }
-    this.finishActiveVoiceCallback();
+    this.finishActiveVoiceCallback(false);
     if (this.activeVoiceSource) {
       try {
         this.activeVoiceSource.onended = null;
@@ -196,6 +262,7 @@ class SoundEngine {
       }
       this.activeVoiceAudio = null;
     }
+    this.syncMusic();
   }
 
   private flushQueuedVoice(): void {
@@ -349,7 +416,7 @@ class SoundEngine {
   }
 
   /** Play the waiting-room welcome voice once AudioContext is ready/unlocked. */
-  playArenaWelcome(): boolean {
+  playArenaWelcome(onEnded?: (endedNaturally: boolean) => void): boolean {
     if (this.muted || !this.voiceEnabled || typeof window === 'undefined') {
       return false;
     }
@@ -363,8 +430,16 @@ class SoundEngine {
       }
     }
     // Skip ~95ms of leading digital silence in arena_welcome.wav so speech begins immediately.
-    this.playVoiceClip('arena_welcome', 0.86, true, undefined, 0.095);
+    this.playVoiceClip('arena_welcome', 0.86, true, onEnded, 0.095);
     return true;
+  }
+
+  /** True while the waiting-room welcome voice clip is actively playing or loading. */
+  isArenaWelcomeActive(): boolean {
+    return (
+      this.activeVoiceSlug === 'arena_welcome' &&
+      (this.activeVoiceBusy || this.activeVoiceSource !== null || this.activeVoiceAudio !== null)
+    );
   }
 
   /** Stop the waiting-room welcome voice cleanly if it is currently playing or queued. */
@@ -376,16 +451,320 @@ class SoundEngine {
     }
   }
 
+  private ensureMusicAudio(trackId: MusicTrackId): HTMLAudioElement | null {
+    if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
+    if (!this.musicVisibilityAttached) {
+      this.musicVisibilityAttached = true;
+      const resync = () => this.syncMusic();
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', resync);
+      }
+      if (typeof window.addEventListener === 'function') {
+        window.addEventListener('focus', resync);
+        window.addEventListener('pageshow', resync);
+      }
+    }
+    let audio = this.musicAudios[trackId];
+    if (!audio) {
+      try {
+        const cfg = MUSIC_TRACKS[trackId];
+        audio = new Audio(cfg.url);
+        audio.loop = true;
+        audio.preload = 'auto';
+        audio.volume = this.shouldDuckMusic() ? cfg.duckVolume : cfg.baseVolume;
+        if (typeof audio.addEventListener === 'function') {
+          audio.addEventListener('ended', () => {
+            if (this.musicWanted === trackId && !this.muted && this.bgMusicEnabled) {
+              this.seekMusicToStart(trackId, audio!);
+              this.syncMusic();
+            }
+          });
+        }
+        this.musicAudios[trackId] = audio;
+      } catch {
+        return null;
+      }
+    }
+    return audio;
+  }
+
+  private seekMusicToStart(trackId: MusicTrackId, audio: HTMLAudioElement): void {
+    const startOffsetSec = MUSIC_TRACKS[trackId].startOffsetSec;
+    const applyStartOffset = () => {
+      try {
+        if (
+          audio.readyState >= 1 &&
+          (!Number.isFinite(audio.duration) || startOffsetSec < audio.duration)
+        ) {
+          audio.currentTime = startOffsetSec;
+        } else {
+          audio.currentTime = 0;
+        }
+      } catch {
+        // ignore seek errors before metadata is loaded
+      }
+    };
+    applyStartOffset();
+    if (audio.readyState === 0 && typeof audio.addEventListener === 'function') {
+      audio.addEventListener(
+        'loadedmetadata',
+        () => {
+          if (audio.currentTime < startOffsetSec) {
+            applyStartOffset();
+          }
+        },
+        { once: true },
+      );
+    }
+  }
+
+  private pauseMusicAudio(trackId: MusicTrackId, resetTime: boolean): void {
+    this.musicPlayTokens[trackId]++;
+    const audio = this.musicAudios[trackId];
+    if (!audio) return;
+    try {
+      audio.pause();
+      if (resetTime) {
+        audio.currentTime = 0;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private shouldDuckMusic(): boolean {
+    const tempDucked = typeof performance !== 'undefined' && performance.now() < this.bgTempDuckUntilMs;
+    return (
+      tempDucked ||
+      this.activeVoiceBusy ||
+      this.activeVoiceSource !== null ||
+      this.activeVoiceAudio !== null
+    );
+  }
+
+  private duckMusicBriefly(durationMs: number): void {
+    if (typeof performance === 'undefined') return;
+    const until = performance.now() + durationMs;
+    if (until > this.bgTempDuckUntilMs) {
+      this.bgTempDuckUntilMs = until;
+    }
+    if (this.bgDuckTimer !== null) {
+      clearTimeout(this.bgDuckTimer);
+    }
+    this.bgDuckTimer = setTimeout(() => {
+      this.bgDuckTimer = null;
+      this.syncMusic();
+    }, durationMs + 30);
+    this.syncMusic();
+  }
+
+  private static readonly UNLOCK_EVENTS = [
+    'click',
+    'pointerup',
+    'touchend',
+    'mouseup',
+    'pointerdown',
+    'mousedown',
+    'keydown',
+  ] as const;
+
+  private clearMusicUnlockRetry(): void {
+    if (!this.musicUnlockRetryHandler || typeof window === 'undefined') return;
+    for (const evt of SoundEngine.UNLOCK_EVENTS) {
+      window.removeEventListener(evt, this.musicUnlockRetryHandler, true);
+    }
+    this.musicUnlockRetryHandler = null;
+  }
+
+  private armMusicUnlockRetry(): void {
+    if (this.musicUnlockRetryHandler || typeof window === 'undefined') return;
+    // Keep capture listeners active until audio.play() resolves; pointerdown alone is not
+    // accepted as a media activation gesture on all mobile/desktop Chromium builds.
+    const retry = () => {
+      this.unlock();
+    };
+    this.musicUnlockRetryHandler = retry;
+    for (const evt of SoundEngine.UNLOCK_EVENTS) {
+      window.addEventListener(evt, retry, { capture: true, passive: true });
+    }
+  }
+
+  private syncMusic(): void {
+    const tabHidden = typeof document !== 'undefined' && document.hidden;
+    const welcomeActive = this.isArenaWelcomeActive();
+    const canPlayAny =
+      typeof window !== 'undefined' &&
+      this.musicWanted !== null &&
+      !this.muted &&
+      this.bgMusicEnabled &&
+      !tabHidden;
+
+    if (!canPlayAny) {
+      this.pauseMusicAudio('lobby', false);
+      this.pauseMusicAudio('table', false);
+      if (this.musicWanted === null) {
+        this.clearMusicUnlockRetry();
+      }
+      return;
+    }
+
+    const activeTrack = this.musicWanted!;
+    const otherTrack: MusicTrackId = activeTrack === 'lobby' ? 'table' : 'lobby';
+    this.pauseMusicAudio(otherTrack, true);
+
+    if (activeTrack === 'table' && welcomeActive) {
+      this.pauseMusicAudio('table', false);
+      return;
+    }
+
+    const audio = this.ensureMusicAudio(activeTrack);
+    if (!audio) return;
+    const cfg = MUSIC_TRACKS[activeTrack];
+    audio.volume = this.shouldDuckMusic() ? cfg.duckVolume : cfg.baseVolume;
+
+    if (audio.paused) {
+      if (!audio.currentTime || audio.currentTime < cfg.startOffsetSec) {
+        this.seekMusicToStart(activeTrack, audio);
+      }
+      const token = ++this.musicPlayTokens[activeTrack];
+      try {
+        const playRes = audio.play();
+        if (playRes && typeof playRes.then === 'function') {
+          void playRes.then(
+            () => {
+              if (token === this.musicPlayTokens[activeTrack] && !audio.paused) {
+                this.clearMusicUnlockRetry();
+              }
+            },
+            () => {
+              // Ignore stale rejections superseded by pause()/play(); otherwise arm gesture retry.
+              if (
+                token === this.musicPlayTokens[activeTrack] &&
+                this.musicWanted === activeTrack &&
+                !this.muted &&
+                this.bgMusicEnabled
+              ) {
+                this.armMusicUnlockRetry();
+              }
+            },
+          );
+        } else {
+          this.clearMusicUnlockRetry();
+        }
+      } catch {
+        this.armMusicUnlockRetry();
+      }
+    } else {
+      this.clearMusicUnlockRetry();
+    }
+  }
+
+  private preloadMusicTrack(trackId: MusicTrackId): void {
+    if (this.muted || !this.bgMusicEnabled || typeof window === 'undefined') return;
+    const audio = this.ensureMusicAudio(trackId);
+    if (!audio) return;
+    if (audio.readyState === 0 && typeof audio.load === 'function') {
+      try {
+        audio.load();
+      } catch {
+        // ignore in environments without media loader
+      }
+    }
+  }
+
+  private startMusicTrack(trackId: MusicTrackId): void {
+    this.cancelMusicRelease('lobby');
+    this.cancelMusicRelease('table');
+    const prev = this.musicWanted;
+    this.musicWanted = trackId;
+    if (prev !== null && prev !== trackId) {
+      this.pauseMusicAudio(prev, true);
+    }
+    this.syncMusic();
+  }
+
+  private stopMusicTrack(trackId: MusicTrackId, resetTime = true): void {
+    this.cancelMusicRelease(trackId);
+    if (this.musicWanted === trackId) {
+      this.musicWanted = null;
+      this.clearMusicUnlockRetry();
+    }
+    this.pauseMusicAudio(trackId, resetTime);
+  }
+
+  private cancelMusicRelease(trackId: MusicTrackId): void {
+    const timer = this.musicReleaseTimers[trackId];
+    if (timer !== null) {
+      clearTimeout(timer);
+      this.musicReleaseTimers[trackId] = null;
+    }
+  }
+
+  private releaseMusicTrack(trackId: MusicTrackId): void {
+    this.cancelMusicRelease(trackId);
+    if (this.musicWanted !== trackId) return;
+    this.musicReleaseTimers[trackId] = setTimeout(() => {
+      this.musicReleaseTimers[trackId] = null;
+      this.stopMusicTrack(trackId, true);
+    }, 0);
+  }
+
+  /** Eagerly fetch the looping lobby background music track so playback starts right away. */
+  preloadLobbyMusic(): void {
+    this.preloadMusicTrack('lobby');
+  }
+
+  /** Start looping lobby & stake-setup background music until Play Now is clicked. */
+  startLobbyMusic(): void {
+    this.startMusicTrack('lobby');
+  }
+
+  /**
+   * Defer unmount stop by one tick so React StrictMode double-mount cleanup does not abort
+   * pending autoplay while leaving/unmounting still stops lobby music cleanly.
+   */
+  releaseLobbyMusic(): void {
+    this.releaseMusicTrack('lobby');
+  }
+
+  /** Stop lobby background music and optionally rewind for the next lobby session. */
+  stopLobbyMusic(resetTime = true): void {
+    this.stopMusicTrack('lobby', resetTime);
+  }
+
+  /** Eagerly fetch the looping table background music track so playback begins without delay. */
+  preloadBgMusic(): void {
+    this.preloadMusicTrack('table');
+  }
+
+  /** Start looping table background music (deferred automatically if welcome audio is still active). */
+  startBgMusic(): void {
+    this.startMusicTrack('table');
+  }
+
+  /**
+   * Defer unmount stop by one tick so React StrictMode remounts on GameBoard do not abort
+   * table background music while navigating back to the lobby stops it cleanly.
+   */
+  releaseBgMusic(): void {
+    this.releaseMusicTrack('table');
+  }
+
+  /** Stop table background music and optionally rewind for the next game. */
+  stopBgMusic(resetTime = true): void {
+    this.stopMusicTrack('table', resetTime);
+  }
+
   /** Play a pre-recorded dealer voice clip cleanly (optionally clearing pending queued clips). */
   playVoiceClip(
     slug: string,
     volume = 0.74,
     clearQueue = true,
-    onEnded?: () => void,
+    onEnded?: (endedNaturally: boolean) => void,
     startOffsetSec = 0
   ): void {
     let settled = false;
-    const notifyEnded = () => {
+    const notifyEnded = (endedNaturally = true) => {
       if (settled) return;
       settled = true;
       if (this.activeVoiceOnEnded === notifyEnded) {
@@ -393,11 +772,11 @@ class SoundEngine {
         this.activeVoiceSlug = null;
         this.declareVoiceActive = false;
       }
-      onEnded?.();
+      onEnded?.(endedNaturally);
     };
 
     if (this.muted || !this.voiceEnabled || typeof window === 'undefined') {
-      notifyEnded();
+      notifyEnded(false);
       return;
     }
     this.stopActiveVoice(clearQueue);
@@ -407,6 +786,7 @@ class SoundEngine {
 
     const token = ++this.voiceToken;
     this.activeVoiceBusy = true;
+    this.syncMusic();
     const ctx = this.ensureCtx();
 
     if (ctx) {
@@ -416,46 +796,63 @@ class SoundEngine {
         const src = this.playBuffer(cached, { volume, offsetSec: startOffsetSec });
         if (src) {
           this.activeVoiceSource = src;
+          this.syncMusic();
           src.onended = () => {
             if (this.activeVoiceSource === src) this.activeVoiceSource = null;
-            notifyEnded();
             if (token === this.voiceToken) {
               this.activeVoiceBusy = false;
+            }
+            notifyEnded(token === this.voiceToken && !this.muted && this.voiceEnabled);
+            if (token === this.voiceToken) {
               this.flushQueuedVoice();
             }
+            this.syncMusic();
           };
         } else {
-          notifyEnded();
-          this.activeVoiceBusy = false;
+          if (token === this.voiceToken) {
+            this.activeVoiceBusy = false;
+          }
+          notifyEnded(!this.muted && this.voiceEnabled);
           this.flushQueuedVoice();
+          this.syncMusic();
         }
         return;
       }
 
       void this.loadVoiceBuffer(slug, ctx).then((decoded) => {
         if (!decoded || token !== this.voiceToken || this.muted || !this.voiceEnabled) {
-          notifyEnded();
           if (token === this.voiceToken) {
             this.activeVoiceBusy = false;
+          }
+          notifyEnded(token === this.voiceToken && !this.muted && this.voiceEnabled);
+          if (token === this.voiceToken) {
             this.flushQueuedVoice();
           }
+          this.syncMusic();
           return;
         }
         const src = this.playBuffer(decoded, { volume, offsetSec: startOffsetSec });
         if (src) {
           this.activeVoiceSource = src;
+          this.syncMusic();
           src.onended = () => {
             if (this.activeVoiceSource === src) this.activeVoiceSource = null;
-            notifyEnded();
             if (token === this.voiceToken) {
               this.activeVoiceBusy = false;
+            }
+            notifyEnded(token === this.voiceToken && !this.muted && this.voiceEnabled);
+            if (token === this.voiceToken) {
               this.flushQueuedVoice();
             }
+            this.syncMusic();
           };
         } else {
-          notifyEnded();
-          this.activeVoiceBusy = false;
+          if (token === this.voiceToken) {
+            this.activeVoiceBusy = false;
+          }
+          notifyEnded(!this.muted && this.voiceEnabled);
           this.flushQueuedVoice();
+          this.syncMusic();
         }
       });
       return;
@@ -479,24 +876,30 @@ class SoundEngine {
           applyOffset();
         }
         this.activeVoiceAudio = audio;
+        this.syncMusic();
         const finishAudio = () => {
           if (this.activeVoiceAudio === audio) this.activeVoiceAudio = null;
-          notifyEnded();
           if (token === this.voiceToken) {
             this.activeVoiceBusy = false;
+          }
+          notifyEnded(token === this.voiceToken && !this.muted && this.voiceEnabled);
+          if (token === this.voiceToken) {
             this.flushQueuedVoice();
           }
+          this.syncMusic();
         };
         audio.onended = finishAudio;
         audio.onerror = finishAudio;
         void audio.play().catch(finishAudio);
       } catch {
-        notifyEnded();
         this.activeVoiceBusy = false;
+        notifyEnded(true);
+        this.syncMusic();
       }
     } else {
-      notifyEnded();
       this.activeVoiceBusy = false;
+      notifyEnded(true);
+      this.syncMusic();
     }
   }
 
@@ -515,28 +918,35 @@ class SoundEngine {
   /** Call on first user gesture (or subsequent play actions) so browsers keep audio active. */
   unlock(): void {
     const ctx = this.ensureCtx();
-    if (!ctx) return;
-    if (ctx.state !== 'running') {
-      void ctx.resume().catch(() => { });
-    }
-    if (!this.unlocked) {
-      // Silent blip to unlock
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      gain.gain.value = 0.0001;
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.01);
-      this.unlocked = true;
+    if (ctx) {
+      if (ctx.state !== 'running') {
+        void ctx.resume().catch(() => { });
+      }
+      if (!this.unlocked) {
+        // Silent blip to unlock
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        gain.gain.value = 0.0001;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.01);
+        this.unlocked = true;
+      }
+
+      this.preloadSamples();
+      this.preloadArenaWelcome();
     }
 
-    this.preloadSamples();
-    this.preloadArenaWelcome();
+    this.preloadBgMusic();
+    this.preloadLobbyMusic();
+    this.syncMusic();
   }
 
   /** Preload realistic casino card audio buffers */
   private preloadSamples(): void {
+    this.preloadBgMusic();
+    this.preloadLobbyMusic();
     const ctx = this.ensureCtx();
     if (!ctx) return;
     this.preloadArenaWelcome();
@@ -833,6 +1243,7 @@ class SoundEngine {
     if (now - this.lastWinPlay < 2500) return;
     this.lastWinPlay = now;
     if (!this.declareVoiceActive) this.stopActiveVoice(true);
+    this.duckMusicBriefly(2400);
 
     const ctx = this.ensureCtx();
     if (ctx && ctx.state === 'suspended') void ctx.resume();
@@ -868,6 +1279,7 @@ class SoundEngine {
     if (now - this.lastLosePlay < 2500) return;
     this.lastLosePlay = now;
     if (!this.declareVoiceActive) this.stopActiveVoice(true);
+    this.duckMusicBriefly(2200);
 
     const ctx = this.ensureCtx();
     if (ctx && ctx.state === 'suspended') void ctx.resume();
@@ -904,6 +1316,7 @@ class SoundEngine {
     if (now - this.lastDeclarePlay < 3000) return;
     this.lastDeclarePlay = now;
     if (!this.declareVoiceActive) this.stopActiveVoice(true);
+    this.duckMusicBriefly(2200);
 
     const ctx = this.ensureCtx();
     if (ctx && ctx.state === 'suspended') void ctx.resume();
@@ -931,6 +1344,9 @@ class SoundEngine {
 
   play(name: SoundName): void {
     if (this.muted) return;
+    if (this.musicWanted !== null && this.musicAudios[this.musicWanted]?.paused !== false) {
+      this.syncMusic();
+    }
     const now = performance.now();
     // Debounce rapid identical sound triggers
     const lastTime = this.lastSoundTimes[name] ?? 0;
@@ -1094,11 +1510,14 @@ export const soundEngine = new SoundEngine();
 
 /** Unlock audio on first pointer/key interaction. */
 export function installSoundUnlock(): void {
+  const events = ['click', 'pointerup', 'touchend', 'keydown'] as const;
   const unlock = () => {
     soundEngine.unlock();
-    window.removeEventListener('pointerdown', unlock);
-    window.removeEventListener('keydown', unlock);
+    for (const evt of events) {
+      window.removeEventListener(evt, unlock, true);
+    }
   };
-  window.addEventListener('pointerdown', unlock, { once: true });
-  window.addEventListener('keydown', unlock, { once: true });
+  for (const evt of events) {
+    window.addEventListener(evt, unlock, { capture: true, passive: true });
+  }
 }

@@ -30,13 +30,14 @@ export function resolveTableBoardTheme(
   return DEFAULT_BOARD_ASSET;
 }
 
-/** Preloads public table art, board chunk, and waiting-room welcome voice before table entry. */
+/** Preloads public table art, board chunk, welcome voice, and background music before table entry. */
 export function preloadTableShell(
   _rulesetId?: string | null,
   _isScheduledTournament = false,
 ): void {
   if (typeof window !== 'undefined') {
     soundEngine.preloadArenaWelcome();
+    soundEngine.preloadBgMusic();
     void import('../components/GameBoard');
   }
   if (typeof Image === 'undefined') return;

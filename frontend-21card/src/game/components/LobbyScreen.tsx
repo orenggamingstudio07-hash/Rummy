@@ -308,6 +308,7 @@ export const LobbyScreen: React.FC = () => {
 
   // Matchmaking State
   const [isMatchmaking, setIsMatchmaking] = useState(false);
+  const [playNowPending, setPlayNowPending] = useState(false);
   const [mmTicketId, setMmTicketId] = useState<string | null>(null);
   const [mmQueueTime, setMmQueueTime] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -426,6 +427,19 @@ export const LobbyScreen: React.FC = () => {
     if (!isMatchmaking) setRematchNotice(false);
   }, [isMatchmaking]);
 
+  useEffect(() => {
+    const lobbyMusicActive =
+      !inWaitingLobby && !isMatchmaking && !playNowPending && !autoMatchmakePending;
+    if (lobbyMusicActive) {
+      soundEngine.startLobbyMusic();
+    } else {
+      soundEngine.stopLobbyMusic(true);
+    }
+    return () => {
+      soundEngine.releaseLobbyMusic();
+    };
+  }, [inWaitingLobby, isMatchmaking, playNowPending, autoMatchmakePending]);
+
   const handleSelectVariant = (variant: VariantType) => {
     soundEngine.play('click');
     setSelectedVariant(variant);
@@ -467,6 +481,7 @@ export const LobbyScreen: React.FC = () => {
     }
 
     if (currentBal !== null && currentBal < eFee) {
+      setPlayNowPending(false);
       setInsufficientBalance({
         requiredAmount: eFee,
         currentBalance: currentBal,
@@ -535,6 +550,7 @@ export const LobbyScreen: React.FC = () => {
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         if (errData.error === 'INSUFFICIENT_BALANCE') {
+          setPlayNowPending(false);
           setInsufficientBalance({
             requiredAmount: typeof errData.requiredStake === 'number' ? errData.requiredStake : eFee,
             currentBalance: typeof errData.currentBalance === 'number' ? errData.currentBalance : currentBal,
@@ -574,6 +590,7 @@ export const LobbyScreen: React.FC = () => {
               clearInterval(pollIntervalRef.current);
               pollIntervalRef.current = null;
             }
+            setPlayNowPending(false);
             setIsMatchmaking(false);
             setMmTicketId(null);
             setErrorMsg(
@@ -589,6 +606,7 @@ export const LobbyScreen: React.FC = () => {
         }
       }, 1000);
     } catch (err: unknown) {
+      setPlayNowPending(false);
       setIsMatchmaking(false);
       setMmTicketId(null);
       const raw = err instanceof Error ? err.message : String(err ?? '');
@@ -614,6 +632,7 @@ export const LobbyScreen: React.FC = () => {
         // ignore
       }
     }
+    setPlayNowPending(false);
     setIsMatchmaking(false);
     setMmTicketId(null);
   };
@@ -1228,6 +1247,8 @@ export const LobbyScreen: React.FC = () => {
                 onClick={() => {
                   soundEngine.unlock();
                   soundEngine.playOldClick();
+                  setPlayNowPending(true);
+                  soundEngine.stopLobbyMusic(true);
                   void handlePlay();
                 }}
                 disabled={isMatchmaking}
@@ -1434,6 +1455,7 @@ export const LobbyScreen: React.FC = () => {
       <InsufficientBalanceModal
         info={insufficientBalance ?? insufficientBalanceInfo}
         onClose={() => {
+          setPlayNowPending(false);
           setInsufficientBalance(null);
           setInsufficientBalanceInfo(null);
         }}

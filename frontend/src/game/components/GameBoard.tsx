@@ -161,6 +161,7 @@ export const GameBoard: React.FC = () => {
   const modalScroll = useModalScroll();
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [voiceOn, setVoiceOn] = React.useState(() => soundEngine.isVoiceEnabled());
+  const [bgmOn, setBgmOn] = React.useState(() => soundEngine.isBgMusicEnabled());
   const declareFeedback = useSyncExternalStore(
     subscribeDeclareFeedback,
     getDeclareFeedbackSnapshot,
@@ -237,12 +238,16 @@ export const GameBoard: React.FC = () => {
   }, [dealPlaying]);
 
   React.useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       useGameStore.getState().setDealInProgress(false);
       clearDeclareFeedback();
       // Reset played-key guard across StrictMode unmount/remount so cached audio replays cleanly.
       welcomePlayedTableRef.current = null;
+      welcomeCompletedRoundRef.current = null;
       soundEngine.stopArenaWelcome();
+      soundEngine.releaseBgMusic();
     };
   }, []);
 
@@ -396,6 +401,8 @@ export const GameBoard: React.FC = () => {
   const [waitSeconds, setWaitSeconds] = useState(15);
   const seenOpponents = useRef<Set<string> | null>(null);
   const welcomePlayedTableRef = useRef<string | null>(null);
+  const welcomeCompletedRoundRef = useRef<string | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
     const tableKey = gameState?.tableId;
@@ -404,6 +411,7 @@ export const GameBoard: React.FC = () => {
     if (!tableKey || status !== 'WAITING_FOR_PLAYERS') {
       welcomePlayedTableRef.current = null;
       if (!tableKey || status === 'COMPLETED') {
+        welcomeCompletedRoundRef.current = null;
         soundEngine.stopArenaWelcome();
       }
       return;
@@ -412,10 +420,23 @@ export const GameBoard: React.FC = () => {
     if (welcomePlayedTableRef.current === waitRoundKey) return;
     if (soundEngine.isMuted() || !soundEngine.isVoiceEnabled()) return;
 
+    const onWelcomeEnded = (endedNaturally: boolean) => {
+      if (!mountedRef.current) return;
+      welcomeCompletedRoundRef.current = waitRoundKey;
+      const latest = useGameStore.getState().gameState;
+      const activeTableGame = Boolean(
+        latest && latest.tableId === tableKey && latest.gameStatus !== 'COMPLETED',
+      );
+      if (activeTableGame && (endedNaturally || latest!.gameStatus !== 'WAITING_FOR_PLAYERS')) {
+        soundEngine.startBgMusic();
+      }
+    };
+
     const tryPlayWelcome = () => {
       if (welcomePlayedTableRef.current === waitRoundKey) return true;
-      if (soundEngine.playArenaWelcome()) {
+      if (soundEngine.playArenaWelcome(onWelcomeEnded)) {
         welcomePlayedTableRef.current = waitRoundKey;
+        soundEngine.startBgMusic();
         return true;
       }
       return false;
@@ -423,20 +444,51 @@ export const GameBoard: React.FC = () => {
 
     if (tryPlayWelcome()) return;
 
+    const gestureEvents = ['click', 'pointerup', 'touchend', 'keydown'] as const;
     const onFirstGesture = () => {
       soundEngine.unlock();
       if (tryPlayWelcome()) {
-        window.removeEventListener('pointerdown', onFirstGesture);
-        window.removeEventListener('keydown', onFirstGesture);
+        for (const evt of gestureEvents) {
+          window.removeEventListener(evt, onFirstGesture, true);
+        }
       }
     };
-    window.addEventListener('pointerdown', onFirstGesture);
-    window.addEventListener('keydown', onFirstGesture);
+    for (const evt of gestureEvents) {
+      window.addEventListener(evt, onFirstGesture, { capture: true, passive: true });
+    }
     return () => {
-      window.removeEventListener('pointerdown', onFirstGesture);
-      window.removeEventListener('keydown', onFirstGesture);
+      for (const evt of gestureEvents) {
+        window.removeEventListener(evt, onFirstGesture, true);
+      }
     };
-  }, [gameState?.tableId, gameState?.gameId, gameState?.gameStatus]);
+  }, [gameState?.tableId, gameState?.gameId, gameState?.gameStatus, voiceOn]);
+
+  useEffect(() => {
+    const tableKey = gameState?.tableId;
+    const gameKey = gameState?.gameId ?? '';
+    const status = gameState?.gameStatus;
+    if (!tableKey || status === 'COMPLETED') {
+      soundEngine.stopBgMusic(true);
+      return;
+    }
+
+    const waitRoundKey = `${tableKey}:${gameKey}`;
+    const welcomeCompleted = welcomeCompletedRoundRef.current === waitRoundKey;
+
+    if (status === 'DEALING' || status === 'IN_PROGRESS' || status === 'SHOWDOWN') {
+      // Arm immediately; SoundEngine automatically holds table BGM while arena_welcome is active
+      // and starts looping it as soon as welcome completes (or yields to gameplay) until COMPLETED.
+      soundEngine.startBgMusic();
+      return;
+    }
+
+    if (
+      status === 'WAITING_FOR_PLAYERS' &&
+      (welcomeCompleted || !soundEngine.isVoiceEnabled() || soundEngine.isArenaWelcomeActive())
+    ) {
+      soundEngine.startBgMusic();
+    }
+  }, [gameState?.tableId, gameState?.gameId, gameState?.gameStatus, voiceOn, bgmOn]);
 
   const serverWaitSec = gameState?.waitSecondsRemaining;
   useEffect(() => {
@@ -1033,6 +1085,16 @@ export const GameBoard: React.FC = () => {
                     onClick: () => {
                       const next = soundEngine.toggleVoice();
                       setVoiceOn(next);
+                      soundEngine.play('click');
+                    },
+                  },
+                  {
+                    label: 'Background Music',
+                    enabled: bgmOn,
+                    onClick: () => {
+                      soundEngine.unlock();
+                      const next = soundEngine.toggleBgMusic();
+                      setBgmOn(next);
                       soundEngine.play('click');
                     },
                   },
