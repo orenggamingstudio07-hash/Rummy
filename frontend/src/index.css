@@ -5643,11 +5643,12 @@ h4,
   }
 
   .stake-card .stake-slider-wrap {
-    margin: 1px 0;
+    margin: 2px 0;
   }
 
   .stake-card .rummy-slider {
     height: 4px;
+    margin: 9px 0;
   }
 
   .stake-card .rummy-slider::-webkit-slider-thumb {
@@ -6093,12 +6094,13 @@ h4,
   max-width: 460px;
   display: flex;
   flex-direction: column;
-  gap: clamp(2px, 0.6dvh, 6px);
+  gap: clamp(4px, 0.8dvh, 8px);
   flex-shrink: 0;
 }
 
 .stake-slider-wrap .rummy-slider {
   height: 5px;
+  margin: 10px 0;
   background: linear-gradient(to right,
       #e8c547 0%,
       #e8c547 var(--fill, 16%),
@@ -8859,14 +8861,15 @@ body.mobile-landscape-play .stake-step-value {
 body.simulated-landscape .stake-slider-wrap,
 body.mobile-landscape-play .stake-slider-wrap {
   max-width: 380px !important;
-  margin: 1px 0 !important;
-  gap: 1px !important;
+  margin: 2px 0 !important;
+  gap: 4px !important;
   flex-shrink: 0 !important;
 }
 
 body.simulated-landscape .rummy-slider,
 body.mobile-landscape-play .rummy-slider {
   height: 3px !important;
+  margin: 7px 0 !important;
 }
 
 body.simulated-landscape .rummy-slider::-webkit-slider-thumb,
@@ -8876,9 +8879,17 @@ body.mobile-landscape-play .rummy-slider::-webkit-slider-thumb {
   border-radius: 4px !important;
 }
 
+body.simulated-landscape .rummy-slider::-moz-range-thumb,
+body.mobile-landscape-play .rummy-slider::-moz-range-thumb {
+  width: 15px !important;
+  height: 15px !important;
+  border-radius: 4px !important;
+}
+
 body.simulated-landscape .stake-range,
 body.mobile-landscape-play .stake-range {
   font-size: 9px !important;
+  line-height: 1.2 !important;
 }
 
 /* Max winnings hint */
