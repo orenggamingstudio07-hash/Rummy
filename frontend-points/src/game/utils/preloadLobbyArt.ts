@@ -14,7 +14,6 @@ const LOBBY_IMAGES = [
   ...Object.values(LOBBY_VARIANT_ART),
   '/mode-tournaments.webp',
   '/mode-private-room.webp',
-  '/lobby-bg.webp',
   '/image.webp',
 ];
 

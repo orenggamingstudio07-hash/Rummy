@@ -13,7 +13,6 @@ export const LOBBY_VARIANT_ART = {
 const LOBBY_IMAGES = [
   LOBBY_VARIANT_ART.POOL,
   '/mode-private-room.webp',
-  '/lobby-bg.webp',
   '/image.webp',
 ];
 

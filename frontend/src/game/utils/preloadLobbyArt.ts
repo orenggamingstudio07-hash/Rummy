@@ -13,7 +13,6 @@ export const LOBBY_VARIANT_ART = {
 
 const LOBBY_IMAGES = [
   ...Object.values(LOBBY_VARIANT_ART),
-  '/lobby-bg.webp',
   '/image.webp',
 ];
 

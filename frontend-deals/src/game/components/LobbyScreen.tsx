@@ -49,6 +49,7 @@ import { authFetch, exitToOperatorLobby, formatCurrencySymbol } from '../utils/a
 import { tryLockLandscape } from '../hooks/useRequiresLandscape';
 import { preloadTableShell } from '../utils/preloadTableShell';
 import { LOBBY_VARIANT_ART } from '../utils/preloadLobbyArt';
+import { LobbyBackdrop } from './LobbyBackdrop';
 import { PLAYER_CHARACTERS, photoForCharacter } from '../utils/avatarUtils';
 
 export type VariantType = 'POINTS' | 'POOL' | 'DEALS' | 'RUMMY_21';
@@ -760,6 +761,7 @@ export const LobbyScreen: React.FC = () => {
       className={`lobby-frame${currentPage === 'CONFIGURE_TABLE' ? ' lobby-frame--stake' : inWaitingLobby || currentPage === 'HISTORY' || currentPage === 'NOTIFICATIONS' ? ' lobby-frame--waiting' : ''}`}
       style={{ color: '#f8fafc' }}
     >
+      {currentPage !== 'CONFIGURE_TABLE' && <LobbyBackdrop />}
       {/* Top Header Bar */}
       <header className="lobby-topbar" style={{ display: currentPage === 'CONFIGURE_TABLE' || inWaitingLobby ? 'none' : undefined }}>
         <div
