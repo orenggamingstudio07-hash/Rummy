@@ -10,7 +10,7 @@ import { PlayerHand } from './PlayerHand';
 import { ActionControls } from './ActionControls';
 import { DealAnimation, type DealTarget } from './DealAnimation';
 import { TurnCardFlightLayer } from './TurnCardFlightLayer';
-import { LogOut, Wifi, AlertCircle, Menu, X, RotateCw, Wallet } from 'lucide-react';
+import { LogOut, Wifi, WifiOff, AlertCircle, Menu, X, RotateCw, Wallet } from 'lucide-react';
 import { SoundToggle } from './SoundToggle';
 import { FullscreenToggle } from './FullscreenToggle';
 import { soundEngine } from '../audio/soundEngine';
@@ -703,10 +703,33 @@ export const GameBoard: React.FC = () => {
     );
   }
 
+  const isConnected = connectionStatus === 'CONNECTED';
+  const showOfflineBanner =
+    connectionStatus === 'DISCONNECTED' ||
+    connectionStatus === 'RECONNECTING' ||
+    (connectionStatus === 'CONNECTING' && Boolean(gameState));
+
   return (
     <div className="game-frame game-frame--board-only">
+      {showOfflineBanner && (
+        <div className="board-offline-toast" role="alert" aria-live="assertive">
+          <WifiOff size={15} strokeWidth={2.4} aria-hidden />
+          <span>
+            {connectionStatus === 'DISCONNECTED'
+              ? 'No internet · Reconnecting…'
+              : 'Connection lost · Reconnecting…'}
+          </span>
+          {gameState.gameStatus === 'IN_PROGRESS' && !gameState.viewerDropped && !gameState.viewerIsEliminated && (
+            <span className="board-offline-toast-sub">Auto-play on timeout</span>
+          )}
+        </div>
+      )}
+
       {errorMessage && (
-        <div className="board-error-toast">
+        <div
+          className="board-error-toast"
+          style={showOfflineBanner ? { top: 52 } : undefined}
+        >
           <AlertCircle size={16} />
           <span>{errorMessage}</span>
         </div>
@@ -814,12 +837,16 @@ export const GameBoard: React.FC = () => {
                   </>
                 )}
                 <span
-                  className={`board-info-live${connectionStatus === 'CONNECTED' ? ' ok' : ''}`}
+                  className={`board-info-live${isConnected ? ' ok' : ' offline'}`}
                   role="status"
-                  title={connectionStatus === 'CONNECTED' ? 'Live · Connected' : 'Connecting…'}
-                  aria-label={connectionStatus === 'CONNECTED' ? 'Live' : 'Connecting'}
+                  title={isConnected ? 'Live · Connected' : 'No internet · Reconnecting…'}
+                  aria-label={isConnected ? 'Live' : 'Offline — Reconnecting'}
                 >
-                  <Wifi size={12} strokeWidth={2.4} aria-hidden />
+                  {isConnected ? (
+                    <Wifi size={12} strokeWidth={2.4} aria-hidden />
+                  ) : (
+                    <WifiOff size={12} strokeWidth={2.4} aria-hidden />
+                  )}
                 </span>
               </div>
             </div>

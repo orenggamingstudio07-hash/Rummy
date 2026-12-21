@@ -38,6 +38,7 @@ export const ActionControls: React.FC = () => {
     dealInProgress,
     lastGameConfig,
     currency,
+    connectionStatus,
   } = useGameStore(
     useShallow((s) => ({
       tableId: s.tableId,
@@ -51,8 +52,10 @@ export const ActionControls: React.FC = () => {
       dealInProgress: s.dealInProgress,
       lastGameConfig: s.lastGameConfig,
       currency: s.currency,
+      connectionStatus: s.connectionStatus,
     })),
   );
+  const isOffline = connectionStatus !== 'CONNECTED';
   const currencySym = formatCurrencySymbol(currency || getCurrencyCode());
   const [confirmRejoinOpen, setConfirmRejoinOpen] = React.useState(false);
   const [switchingTable, setSwitchingTable] = React.useState(false);
@@ -133,7 +136,7 @@ export const ActionControls: React.FC = () => {
     selectedCardIds.length === 1 && selectedCardIds[0] === forbiddenDiscardId;
 
   const handleDiscard = () => {
-    if (selectedCardIds.length !== 1) return;
+    if (isOffline || selectedCardIds.length !== 1) return;
     if (!discardPhase) {
       soundEngine.play('error');
       return;
@@ -159,10 +162,12 @@ export const ActionControls: React.FC = () => {
   const tableStake = gameState.stakeTier || lastGameConfig?.entryFee || 0;
 
   const handleOpenDeclare = () => {
+    if (isOffline) return;
     triggerDirectDeclare();
   };
 
   const handleDirectDrop = () => {
+    if (isOffline) return;
     soundEngine.play('drop');
     soundEngine.playVoiceClip('dropped');
     socketClient.drop();
@@ -196,6 +201,7 @@ export const ActionControls: React.FC = () => {
   const openCardPickable = gameState.topDiscardPickable ?? !isTopDiscardJoker;
 
   const handleDraw = (source: 'CLOSED_DECK' | 'DISCARD_PILE') => {
+    if (isOffline) return;
     if (!drawPhase) {
       soundEngine.play('error');
       return;
@@ -364,7 +370,7 @@ export const ActionControls: React.FC = () => {
                 type="button"
                 className="bcb-action bcb-action--primary"
                 onClick={() => handleDraw('CLOSED_DECK')}
-                disabled={!drawPhase}
+                disabled={isOffline || !drawPhase}
               >
                 <ArrowDownToLine size={18} />
                 Draw
@@ -374,7 +380,7 @@ export const ActionControls: React.FC = () => {
                 type="button"
                 className="bcb-action"
                 onClick={() => handleDraw('DISCARD_PILE')}
-                disabled={!drawPhase || !gameState.topDiscard || !openCardPickable}
+                disabled={isOffline || !drawPhase || !gameState.topDiscard || !openCardPickable}
                 title={!openCardPickable ? 'Cannot pick a joker from the open discard pile' : undefined}
               >
                 <ArrowDownToLine size={18} />
@@ -389,8 +395,8 @@ export const ActionControls: React.FC = () => {
               type="button"
               className={`bcb-action ${isSelectedSameAsDrawnDiscard ? 'bcb-action--blocked' : 'bcb-action--primary'}`}
               onClick={handleOpenDeclare}
-              disabled={selectedCardIds.length !== 1}
-              aria-disabled={selectedCardIds.length !== 1 || isSelectedSameAsDrawnDiscard}
+              disabled={isOffline || selectedCardIds.length !== 1}
+              aria-disabled={isOffline || selectedCardIds.length !== 1 || isSelectedSameAsDrawnDiscard}
               title={
                 isSelectedSameAsDrawnDiscard
                   ? 'Cannot show with the card you just picked from the open discard pile'
@@ -554,7 +560,7 @@ export const ActionControls: React.FC = () => {
               type="button"
               className="bcb-action bcb-action--danger"
               onClick={handleDirectDrop}
-              disabled={!isMyTurn || !drawPhase}
+              disabled={isOffline || !isMyTurn || !drawPhase}
             >
               <Flag size={18} />
               Drop {dropPenaltyPoints}
@@ -566,7 +572,7 @@ export const ActionControls: React.FC = () => {
               type="button"
               className="bcb-action bcb-action--danger"
               onClick={handleDiscard}
-              disabled={selectedCardIds.length !== 1 || isSelectedSameAsDrawnDiscard}
+              disabled={isOffline || selectedCardIds.length !== 1 || isSelectedSameAsDrawnDiscard}
               title={isSelectedSameAsDrawnDiscard ? 'Cannot discard the card you just picked from discard pile' : undefined}
             >
               <Trash2 size={18} />
@@ -581,7 +587,9 @@ export const ActionControls: React.FC = () => {
                 id="btn-action-submit-meld"
                 type="button"
                 className="bcb-action bcb-action--primary"
+                disabled={isOffline}
                 onClick={() => {
+                  if (isOffline) return;
                   soundEngine.play('click');
                   socketClient.submitMeld(groups);
                 }}

@@ -21,9 +21,13 @@ import { clearActiveSessionRemote } from '../utils/sessionResume';
 import { detectTurnCardTransition, hasNewlyDroppedOpponent } from '../utils/dealAnimationGeometry';
 
 class GameSocketClient {
+  private static readonly PING_INTERVAL_MS = 10_000;
+  private static readonly PONG_TIMEOUT_MS = 7_000;
+
   private ws: WebSocket | null = null;
   private reconnectTimer: number | null = null;
   private pingInterval: number | null = null;
+  private pongTimer: number | null = null;
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 10;
   /** Seated players keep trying for several minutes: a crashed server's match is resumed elsewhere. */
@@ -61,6 +65,20 @@ class GameSocketClient {
           this.reconnectTimer = null;
           void ensureAuthToken().finally(() => this.connect());
         }, jitter);
+      });
+
+      window.addEventListener('offline', () => {
+        if (this.isExplicitDisconnect) return;
+        this.forceReconnect('DISCONNECTED', 'Browser reported offline');
+      });
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden || this.isExplicitDisconnect) return;
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.sendPingWithTimeout();
+        }
       });
     }
   }
@@ -116,6 +134,7 @@ class GameSocketClient {
 
     this.ws.onmessage = (event) => {
       if (generation !== this.socketGeneration) return;
+      this.clearPongTimer();
       try {
         const msg: WsServerMessage = JSON.parse(event.data);
         this.handleMessage(msg);
@@ -547,11 +566,55 @@ class GameSocketClient {
     this.resumeJoinTimer = window.setTimeout(tick, 1200);
   }
 
+  private clearPongTimer(): void {
+    if (this.pongTimer !== null) {
+      clearTimeout(this.pongTimer);
+      this.pongTimer = null;
+    }
+  }
+
+  private sendPingWithTimeout(): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.sendMessage({ type: 'PING' });
+    this.clearPongTimer();
+    if (typeof document !== 'undefined' && document.hidden) {
+      // Background tabs throttle JS timers; avoid false disconnects while hidden.
+      return;
+    }
+    const activeGeneration = this.socketGeneration;
+    this.pongTimer = window.setTimeout(() => {
+      this.pongTimer = null;
+      if (activeGeneration !== this.socketGeneration || this.isExplicitDisconnect) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      this.forceReconnect('RECONNECTING', 'Heartbeat PONG timeout');
+    }, GameSocketClient.PONG_TIMEOUT_MS);
+  }
+
+  private forceReconnect(status: 'DISCONNECTED' | 'RECONNECTING', reason: string): void {
+    console.warn(`[WS] ${reason}; resetting socket`);
+    this.socketGeneration++;
+    this.stopHeartbeat();
+    this.resolveLeaveAck();
+    const stale = this.ws;
+    this.ws = null;
+    if (stale) {
+      try {
+        stale.close();
+      } catch {
+        // ignore close errors on dead/offline socket
+      }
+    }
+    useGameStore.getState().setConnectionStatus(status);
+    if (!this.isExplicitDisconnect) {
+      this.scheduleReconnect();
+    }
+  }
+
   private startHeartbeat(): void {
     this.stopHeartbeat();
     this.pingInterval = window.setInterval(() => {
-      this.sendMessage({ type: 'PING' });
-    }, 15000);
+      this.sendPingWithTimeout();
+    }, GameSocketClient.PING_INTERVAL_MS);
   }
 
   private stopHeartbeat(): void {
@@ -559,6 +622,7 @@ class GameSocketClient {
       clearInterval(this.pingInterval);
       this.pingInterval = null;
     }
+    this.clearPongTimer();
   }
 
   private scheduleReconnect(): void {

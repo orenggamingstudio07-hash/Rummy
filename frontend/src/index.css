@@ -395,6 +395,23 @@ h4,
     inset 0 0 8px rgba(94, 234, 212, 0.08);
 }
 
+.board-info-live.offline {
+  background: rgba(58, 12, 16, 0.92);
+  border-color: rgba(248, 113, 113, 0.72);
+  color: #f87171;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.35);
+  animation: board-offline-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes board-offline-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
 @container table-stage (max-width: 560px) {
   .board-info-deal-full {
     display: none;
@@ -897,6 +914,42 @@ h4,
   z-index: 60;
   max-width: min(92%, 420px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.board-offline-toast {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: rgba(127, 29, 29, 0.96);
+  border: 1px solid rgba(248, 113, 113, 0.75);
+  color: #fee2e2;
+  padding: 7px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  z-index: 65;
+  max-width: min(94%, 480px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+
+.board-offline-toast svg {
+  color: #f87171;
+  flex-shrink: 0;
+  animation: board-offline-pulse 1.4s ease-in-out infinite;
+}
+
+.board-offline-toast-sub {
+  padding-left: 7px;
+  border-left: 1px solid rgba(254, 202, 202, 0.35);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .board-arrival-toast {

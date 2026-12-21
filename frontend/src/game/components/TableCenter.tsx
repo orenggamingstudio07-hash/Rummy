@@ -52,6 +52,7 @@ export const TableCenter: React.FC = React.memo(() => {
     clearSelection,
     dealInProgress,
     pendingDiscardOverlay,
+    connectionStatus,
   } = useGameStore(
     useShallow((s) => ({
       gameState: s.gameState,
@@ -60,6 +61,7 @@ export const TableCenter: React.FC = React.memo(() => {
       clearSelection: s.clearSelection,
       dealInProgress: s.dealInProgress,
       pendingDiscardOverlay: s.pendingDiscardOverlay,
+      connectionStatus: s.connectionStatus,
     })),
   );
   const [showDiscardHistory, setShowDiscardHistory] = useState(false);
@@ -77,6 +79,9 @@ export const TableCenter: React.FC = React.memo(() => {
     const unsubscribe = subscribeFinishDragHover(setFinishDragHover);
     const unregister = registerFinishDropHandler((cardId) => {
       const store = useGameStore.getState();
+      if (store.connectionStatus !== 'CONNECTED') {
+        return { outcome: 'NOT_READY' };
+      }
       const gs = store.gameState;
       const result = evaluateFinishDrop({
         gameState: gs,
@@ -132,8 +137,9 @@ export const TableCenter: React.FC = React.memo(() => {
       : topDiscard;
 
   const waiting = gameState.gameStatus === 'WAITING_FOR_PLAYERS';
-  const canDraw = !dealInProgress && isDrawPhase(isMyTurn, turnPhase);
-  const canDiscardOrFinish = !dealInProgress && isDiscardPhase(isMyTurn, turnPhase);
+  const isOffline = connectionStatus !== 'CONNECTED';
+  const canDraw = !isOffline && !dealInProgress && isDrawPhase(isMyTurn, turnPhase);
+  const canDiscardOrFinish = !isOffline && !dealInProgress && isDiscardPhase(isMyTurn, turnPhase);
   const canTakeOpen = canDraw && !!topDiscard && gameState.topDiscardPickable !== false;
   const forbiddenDiscardId =
     gameState.isDrawnFromDiscard && gameState.drawnCardInstanceId
