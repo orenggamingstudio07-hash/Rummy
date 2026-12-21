@@ -4,6 +4,8 @@ import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
 import { OpponentSeat, type SeatPosition } from './OpponentSeat';
 import { TableCenter } from './TableCenter';
+import { CasinoTableSurface } from './CasinoTableSurface';
+import { DealerStage } from './DealerStage';
 import { PlayerHand } from './PlayerHand';
 import { ActionControls } from './ActionControls';
 import { DealAnimation, type DealTarget } from './DealAnimation';
@@ -730,11 +732,9 @@ export const GameBoard: React.FC = () => {
           className="casino-table-stage"
           id="game-felt-table"
           data-board-theme={boardTheme.theme}
-          style={{
-            backgroundColor: boardTheme.bg,
-            backgroundImage: `url('${boardTheme.src}')`,
-          }}
         >
+          <CasinoTableSurface theme={boardTheme.theme} />
+          <DealerStage posterSrc="/dealer.webp" />
           {waitingForDeclareFeedback && declareFeedback.kind && (
             <div
               className={`board-declare-toast ${declareFeedback.kind === 'VALID_SHOW'

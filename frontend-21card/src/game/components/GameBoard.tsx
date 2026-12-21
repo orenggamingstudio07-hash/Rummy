@@ -4,6 +4,8 @@ import { useGameStore } from '../store/useGameStore';
 import { socketClient } from '../websocket/GameSocketClient';
 import { OpponentSeat, type SeatPosition } from './OpponentSeat';
 import { TableCenter } from './TableCenter';
+import { CasinoTableSurface } from './CasinoTableSurface';
+import { DealerStage } from './DealerStage';
 import { PlayerHand } from './PlayerHand';
 import { ActionControls } from './ActionControls';
 import { DealAnimation, type DealTarget } from './DealAnimation';
@@ -720,6 +722,8 @@ export const GameBoard: React.FC = () => {
         style={resultModalOpen ? { visibility: 'hidden', pointerEvents: 'none' } : undefined}
       >
         <div className="casino-table-stage" id="game-felt-table">
+          <CasinoTableSurface />
+          <DealerStage posterSrc="/dealer.webp" />
           {waitingForDeclareFeedback && declareFeedback.kind && (
             <div
               className={`board-declare-toast ${

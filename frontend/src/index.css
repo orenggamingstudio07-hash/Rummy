@@ -121,11 +121,12 @@ h4,
 }
 
 .game-frame--board-only .casino-table-stage {
-  border-radius: clamp(12px, 1.4vw, 18px);
+  border-radius: 0;
   max-width: 100%;
   max-height: 100%;
   /* Black bottom bar must touch stage L/R/B — no stage padding */
   padding: 0 !important;
+  box-shadow: none;
 }
 
 @media (max-width: 960px), (max-height: 540px) {
@@ -927,9 +928,9 @@ h4,
   border-radius: 0;
   background-color: #030e08;
   background-image:
-    radial-gradient(ellipse 78% 70% at 50% 50%, rgba(4, 15, 9, 0.28) 34%, rgba(1, 5, 3, 0.8) 100%),
-    radial-gradient(circle at 14% 12%, rgba(212, 162, 52, 0.05) 0%, transparent 40%),
-    radial-gradient(circle at 86% 12%, rgba(212, 162, 52, 0.05) 0%, transparent 40%),
+    radial-gradient(ellipse 78% 70% at 50% 50%, rgba(4, 15, 9, 0.18) 38%, rgba(1, 5, 3, 0.72) 100%),
+    radial-gradient(circle at 8% 6%, rgba(246, 188, 82, 0.18) 0%, transparent 42%),
+    radial-gradient(circle at 92% 6%, rgba(246, 188, 82, 0.18) 0%, transparent 42%),
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='52' viewBox='0 0 52 52'%3E%3Cpath d='M26 2L50 26L26 50L2 26Z' fill='none' stroke='%231b4a2e' stroke-opacity='0.42' stroke-width='1.35'/%3E%3Cpath d='M26 11L41 26L26 41L11 26Z' fill='%2312331f' fill-opacity='0.22' stroke='%23b88e32' stroke-opacity='0.11' stroke-width='0.95'/%3E%3Ccircle cx='26' cy='26' r='2.3' fill='%23b88e32' fill-opacity='0.13'/%3E%3Ccircle cx='0' cy='0' r='1.8' fill='%231b4a2e' fill-opacity='0.3'/%3E%3Ccircle cx='52' cy='0' r='1.8' fill='%231b4a2e' fill-opacity='0.3'/%3E%3Ccircle cx='0' cy='52' r='1.8' fill='%231b4a2e' fill-opacity='0.3'/%3E%3Ccircle cx='52' cy='52' r='1.8' fill='%231b4a2e' fill-opacity='0.3'/%3E%3C/svg%3E"),
     repeating-linear-gradient(
       45deg,
@@ -954,25 +955,62 @@ h4,
 .casino-table-stage {
   position: relative;
   aspect-ratio: var(--table-ar);
-  width: min(100cqw, calc(100cqh * var(--table-ar)), var(--table-max-w));
-  height: min(100cqh, calc(100cqw / var(--table-ar)), calc(var(--table-max-w) / var(--table-ar)));
+  width: min(100cqw, calc(100cqh * var(--table-ar)));
+  height: min(100cqh, calc(100cqw / var(--table-ar)));
   max-width: 100%;
   max-height: 100%;
-  border-radius: clamp(12px, 1.4vw, 18px);
-  overflow: hidden;
+  border-radius: 0;
+  overflow: visible;
   display: flex;
   flex-direction: column;
   justify-content: flex-start;
   /* No side/bottom padding — bottom navbar runs edge-to-edge */
   padding: 0;
-  background: #040c07 url('/table-board.webp') no-repeat center center;
-  background-size: 100% 100%;
-  box-shadow:
-    0 0 0 1px rgba(232, 197, 71, 0.24),
-    0 20px 60px rgba(0, 0, 0, 0.72);
-  /* Children size against this fitted image box */
+  /* Seamless transparent stage over the full-bleed casino carpet */
+  background: transparent;
+  box-shadow: none;
+  /* Children size against this fitted stage box */
   container-type: size;
   container-name: table-stage;
+}
+
+/* Hardcoded SVG casino table layer (matches 1746×901 viewBox 1:1) */
+.casino-table-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  user-select: none;
+}
+
+.casino-table-surface-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Video-ready isolated dealer layer positioned inside the top center cutout notch */
+.table-dealer-layer {
+  position: absolute;
+  left: 39.5189%;
+  top: 0;
+  width: 20.9622%;
+  height: 41.2875%;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.5));
+}
+
+.table-dealer-media {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
 }
 
 /* Scale all board UI from the fitted stage (not the letterbox shell) */

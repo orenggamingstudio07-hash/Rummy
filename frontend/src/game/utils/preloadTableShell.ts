@@ -16,11 +16,11 @@ export interface TableBoardAsset {
 
 const DEFAULT_BOARD_ASSET: TableBoardAsset = {
   theme: 'royal',
-  src: '/table-board.webp',
+  src: '/dealer.webp',
   bg: '#040c07',
 };
 
-const TABLE_SHELL_IMAGES = ['/table-board.webp', '/card-back.webp'] as const;
+const TABLE_SHELL_IMAGES = ['/dealer.webp', '/card-back.webp'] as const;
 
 /** Compatibility helper returning the default table board asset without altering visuals. */
 export function resolveTableBoardTheme(
