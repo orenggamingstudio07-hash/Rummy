@@ -42,6 +42,11 @@ public final class BotPlayerAgent implements PlayerAgent {
     private final Map<String, Set<Card>> opponentPicksByPlayer;
     private final Map<String, List<Card>> opponentDiscardsByPlayer;
     private final Map<String, Set<Card>> opponentPassedByPlayer;
+    private final Map<String, Map<Card, Integer>> opponentPickSeqByPlayer;
+    private final Map<String, Map<Card, Integer>> opponentDiscardSeqByPlayer;
+    private final Map<String, Map<Card, Integer>> opponentPassSeqByPlayer;
+    private final Map<String, Map<Card, Integer>> opponentHeldCountsByPlayer;
+    private int publicEventSeq;
     private int botTurnCountInDeal;
 
     // Hand State Caching
@@ -55,12 +60,17 @@ public final class BotPlayerAgent implements PlayerAgent {
     BotPlayerAgent(String playerId, String displayName, BotDifficulty difficulty, Random random) {
         this.playerId = Objects.requireNonNull(playerId, "playerId must not be null");
         this.displayName = displayName != null ? displayName : "Bot_" + playerId;
-        this.difficulty = difficulty != null ? difficulty : BotDifficulty.MEDIUM;
+        this.difficulty = difficulty != null ? difficulty : BotDifficulty.HARD;
         this.random = random;
         this.opponentPicks = ConcurrentHashMap.newKeySet();
         this.opponentPicksByPlayer = new ConcurrentHashMap<>();
         this.opponentDiscardsByPlayer = new ConcurrentHashMap<>();
         this.opponentPassedByPlayer = new ConcurrentHashMap<>();
+        this.opponentPickSeqByPlayer = new ConcurrentHashMap<>();
+        this.opponentDiscardSeqByPlayer = new ConcurrentHashMap<>();
+        this.opponentPassSeqByPlayer = new ConcurrentHashMap<>();
+        this.opponentHeldCountsByPlayer = new ConcurrentHashMap<>();
+        this.publicEventSeq = 0;
         this.botTurnCountInDeal = 0;
     }
 
@@ -97,8 +107,13 @@ public final class BotPlayerAgent implements PlayerAgent {
         if (card != null && !card.isPrintedJoker()) {
             opponentPicks.add(card);
             if (opponentPlayerId != null) {
+                int seq = ++publicEventSeq;
                 opponentPicksByPlayer.computeIfAbsent(opponentPlayerId,
                         k -> ConcurrentHashMap.newKeySet()).add(card);
+                opponentPickSeqByPlayer.computeIfAbsent(opponentPlayerId,
+                        k -> new ConcurrentHashMap<>()).put(card, seq);
+                opponentHeldCountsByPlayer.computeIfAbsent(opponentPlayerId,
+                        k -> new ConcurrentHashMap<>()).merge(card, 1, Integer::sum);
             }
         }
     }
@@ -108,8 +123,15 @@ public final class BotPlayerAgent implements PlayerAgent {
      */
     public void recordOpponentDiscard(String opponentPlayerId, Card card) {
         if (opponentPlayerId != null && card != null && !card.isPrintedJoker()) {
+            int seq = ++publicEventSeq;
             opponentDiscardsByPlayer.computeIfAbsent(opponentPlayerId,
                     k -> new CopyOnWriteArrayList<>()).add(card);
+            opponentDiscardSeqByPlayer.computeIfAbsent(opponentPlayerId,
+                    k -> new ConcurrentHashMap<>()).put(card, seq);
+            Map<Card, Integer> held = opponentHeldCountsByPlayer.get(opponentPlayerId);
+            if (held != null) {
+                held.computeIfPresent(card, (k, v) -> v > 1 ? v - 1 : null);
+            }
         }
     }
 
@@ -118,8 +140,11 @@ public final class BotPlayerAgent implements PlayerAgent {
      */
     public void recordOpponentPass(String opponentPlayerId, Card ignoredOpenCard) {
         if (opponentPlayerId != null && ignoredOpenCard != null && !ignoredOpenCard.isPrintedJoker()) {
+            int seq = ++publicEventSeq;
             opponentPassedByPlayer.computeIfAbsent(opponentPlayerId,
                     k -> ConcurrentHashMap.newKeySet()).add(ignoredOpenCard);
+            opponentPassSeqByPlayer.computeIfAbsent(opponentPlayerId,
+                    k -> new ConcurrentHashMap<>()).put(ignoredOpenCard, seq);
         }
     }
 
@@ -129,9 +154,29 @@ public final class BotPlayerAgent implements PlayerAgent {
         opponentPicksByPlayer.clear();
         opponentDiscardsByPlayer.clear();
         opponentPassedByPlayer.clear();
+        opponentPickSeqByPlayer.clear();
+        opponentDiscardSeqByPlayer.clear();
+        opponentPassSeqByPlayer.clear();
+        opponentHeldCountsByPlayer.clear();
+        publicEventSeq = 0;
         botTurnCountInDeal = 0;
         lastHandState = "";
         cachedDeadwood = null;
+    }
+
+    private List<Card> knownOpponentHeldCards() {
+        if (opponentHeldCountsByPlayer.isEmpty()) {
+            return List.of();
+        }
+        List<Card> out = new ArrayList<>();
+        for (Map<Card, Integer> held : opponentHeldCountsByPlayer.values()) {
+            for (Map.Entry<Card, Integer> e : held.entrySet()) {
+                for (int i = 0; i < e.getValue(); i++) {
+                    out.add(e.getKey());
+                }
+            }
+        }
+        return out;
     }
 
     public Set<Card> getOpponentPicks() {
@@ -189,7 +234,7 @@ public final class BotPlayerAgent implements PlayerAgent {
                     && !opponentInBustZone) {
                 if (HandEvaluator.shouldTakeMiddleDrop(view.hand(), cutCard, rules, view.viewerCumulativeScore(),
                         view.eliminationThreshold(), botTurnCountInDeal, activeOpponents)
-                        && random.nextDouble() >= DROP_HESITATION) {
+                        && (difficulty == BotDifficulty.HARD || random.nextDouble() >= DROP_HESITATION)) {
                     return new DropCommand(cmdId, view.gameId(), playerId, now);
                 }
             }
@@ -229,7 +274,7 @@ public final class BotPlayerAgent implements PlayerAgent {
                     boolean denialCandidate = difficulty == BotDifficulty.HARD
                             && nextPlayerId != null
                             && opponentPicksByPlayer.getOrDefault(nextPlayerId, Set.of()).size() >= 2
-                            && BotInference.heatmapDanger(topDiscard, opponentPicksByPlayer, nextPlayerId) >= 80;
+                            && BotInference.heatmapDanger(topDiscard, opponentPicksByPlayer, nextPlayerId, true) >= 80;
                     boolean mitigationUrgent = difficulty == BotDifficulty.HARD
                             && isScoreMitigationUrgent(view, cutCard);
 
@@ -247,7 +292,7 @@ public final class BotPlayerAgent implements PlayerAgent {
                         boolean rushKnockout = difficulty == BotDifficulty.HARD
                                 && hasComfortablePoolKnockoutWindow(view, rules);
                         if (takingOpenCardPays(potentialHand, topDiscard, cutCard, denialCandidate, mitigationUrgent,
-                                rushKnockout)) {
+                                rushKnockout, false)) {
                             return new DrawCommand(cmdId, view.gameId(), playerId, DrawSource.DISCARD_PILE, now);
                         }
                     }
@@ -269,7 +314,8 @@ public final class BotPlayerAgent implements PlayerAgent {
             Card cutCard,
             boolean denialCandidate,
             boolean mitigationUrgent,
-            boolean rushKnockout
+            boolean rushKnockout,
+            boolean headsUpPoints
     ) {
         int openIndex = handWithOpenCard.size() - 1;
         if (!HandSolver.fits(handWithOpenCard)) {
@@ -289,6 +335,12 @@ public final class BotPlayerAgent implements PlayerAgent {
         boolean bestMelds = false;
         for (int i = 0; i < handWithOpenCard.size(); i++) {
             if (i == openIndex) {
+                continue;
+            }
+            // Never pick an open card only to immediately discard an identical copy already in hand.
+            CardInstance candDiscard = handWithOpenCard.get(i);
+            if (!openCard.isPrintedJoker() && !candDiscard.isPrintedJoker()
+                    && candDiscard.getCard().equals(openCard.getCard())) {
                 continue;
             }
             int candMask = solver.without(i);
@@ -337,6 +389,7 @@ public final class BotPlayerAgent implements PlayerAgent {
             return true;
         }
         int requiredGain = (botTurnCountInDeal <= 2 && !now.hasTwoSequences() && openPts >= 10)
+                || (headsUpPoints && botTurnCountInDeal >= 3 && !now.hasTwoSequences())
                 ? 10
                 : OPEN_CARD_MIN_GAIN;
         return gain >= requiredGain;
@@ -384,6 +437,12 @@ public final class BotPlayerAgent implements PlayerAgent {
         boolean bestMelds = false;
         for (int i = 0; i < handWithOpenCard.size(); i++) {
             if (i == openIndex) {
+                continue;
+            }
+            // Never pick an open card only to immediately discard an identical copy already in hand.
+            CardInstance candDiscard = handWithOpenCard.get(i);
+            if (!openCard.isPrintedJoker() && !candDiscard.isPrintedJoker()
+                    && candDiscard.getCard().equals(openCard.getCard())) {
                 continue;
             }
             TwentyOneCardBotSolver.Evaluation cand = solver21.evaluateWithout(i, baseline);
@@ -585,46 +644,263 @@ public final class BotPlayerAgent implements PlayerAgent {
     ) {
         List<CardInstance> hand = view.hand();
         HandSolver solver = new HandSolver(hand, cutCard);
-        RiskProfile risk = computeRiskProfile(view, rules, cutCard);
+        HandSolver.Solution fullSol = solver.solve(solver.fullMask());
+        RiskProfile risk = computeRiskProfile(view, rules, cutCard, fullSol.hasPure());
         int printedPerDeck = rules != null ? rules.getPrintedJokersPerDeck() : 1;
+        List<Card> knownOpponentCards = knownOpponentHeldCards();
         BotInference.UnseenDeck unseenDeck = BotInference.UnseenDeck.from(
-                hand, view.discardHistory(), cutCard, deckCount, printedPerDeck);
+                hand, view.discardHistory(), knownOpponentCards, cutCard, deckCount, printedPerDeck);
 
+        // When the hand is capped at max penalty (e.g. >= 80 pts in 13-card) and lacks a pure sequence,
+        // shaving 100 -> 90 saves 0 cash: maximize pure-sequence formation instead of shedding connectors!
+        int maxPenalty = rules != null ? rules.getMaximumPenalty() : 80;
+        int fullRawPts = hand.stream().mapToInt(ci -> ci.getCard().points(cutCard)).sum();
+        boolean prioritizePureForCap = difficulty == BotDifficulty.HARD && !fullSol.hasPure() && fullRawPts >= maxPenalty;
+
+        Card forbiddenCard = null;
+        if (forbiddenCardId != null) {
+            for (CardInstance ci : hand) {
+                if (forbiddenCardId.equals(ci.getInstanceId())) {
+                    forbiddenCard = ci.getCard();
+                    break;
+                }
+            }
+        }
+        final Card drawnOpenCard = (view.isDrawnFromDiscard() && forbiddenCard != null && !forbiddenCard.isPrintedJoker())
+                ? forbiddenCard
+                : null;
+
+        int fullUnmeldedCount = Integer.bitCount(fullSol.freeMask());
         CardInstance best = null;
         double bestCost = Double.MAX_VALUE;
+        List<int[]> closeCands = (difficulty == BotDifficulty.HARD) ? new ArrayList<>() : null;
+        List<Double> closeCosts = (difficulty == BotDifficulty.HARD) ? new ArrayList<>() : null;
         for (int i = 0; i < hand.size(); i++) {
             CardInstance c = hand.get(i);
             if (c.getInstanceId().equals(forbiddenCardId) || c.isPrintedJoker() || c.getCard().isWildJoker(cutCard)) {
                 continue;
             }
-            HandSolver.Solution sol = solver.solve(solver.without(i));
+            if (drawnOpenCard != null && !c.isPrintedJoker() && c.getCard().equals(drawnOpenCard)) {
+                continue;
+            }
+            int candMask = solver.without(i);
+            HandSolver.Solution sol = solver.solve(candMask);
             List<CardInstance> freeOnly = solver.cardsInMask(sol.freeMask());
             List<CardInstance> connectorPool = new ArrayList<>(freeOnly.size() + 1);
             connectorPool.addAll(freeOnly);
             connectorPool.add(c);
 
             int connScore = HandEvaluator.calculateConnectorScore(
-                    c, connectorPool, hand, cutCard, view.discardHistory(), deckCount, false);
+                    c, connectorPool, hand, knownOpponentCards, cutCard, view.discardHistory(), deckCount,
+                    false, !sol.hasPure());
             // Before forming a pure sequence, strongly protect consecutive suited run pairs over deadwood points
             if (!sol.hasPure() && connScore >= 10) {
                 connScore += 10;
             }
-            double rolloutBonus = difficulty == BotDifficulty.HARD
-                    ? BotInference.oneDrawExpectationBonus(sol, freeOnly, unseenDeck, cutCard)
-                    : 0.0;
+            double rolloutBonus = 0.0;
+            if (difficulty == BotDifficulty.HARD) {
+                List<CardGroup> candGroups = (sol.hasPure() && sol.hasTwoSequences() && sol.unmeldedCount() == 1)
+                        ? solver.bestGroups(candMask)
+                        : List.of();
+                rolloutBonus = BotInference.oneDrawExpectationBonus(sol, freeOnly, candGroups, unseenDeck, cutCard);
+            }
             double oneAwayBonus = (sol.hasPure() && sol.hasTwoSequences() && sol.unmeldedCount() <= 2 && rolloutBonus <= 0.0)
                     ? -8.0
                     : 0.0;
             double dangerAdj = dangerAdjustment(c, nextPlayerId, risk.dangerWeight);
-            double extraHighCardShed = risk.extraPointsWeight * c.getCard().points(cutCard);
+            double extraPtsWeight = (prioritizePureForCap && !sol.hasPure()) ? 0.0 : risk.extraPointsWeight;
+            double extraHighCardShed = extraPtsWeight * c.getCard().points(cutCard);
+            double breakPenalty = 0.0;
+            if (difficulty == BotDifficulty.HARD) {
+                if (fullSol.hasPure() && !sol.hasPure()) {
+                    breakPenalty += 1000.0;
+                }
+                if (fullSol.hasTwoSequences() && !sol.hasTwoSequences()) {
+                    breakPenalty += 500.0;
+                }
+                // Never break a completed meld/set (stranding 2+ extra cards) merely to avoid feeding an opponent.
+                if (sol.unmeldedCount() - fullUnmeldedCount >= 2) {
+                    breakPenalty += 250.0;
+                }
+            }
 
-            double totalCost = sol.cost() + connScore + dangerAdj + oneAwayBonus + rolloutBonus - extraHighCardShed;
+            // Apply dead-neighbor safety tiebreaker only in non-elimination games (Points & Deals);
+            // Pool benchmarks proved strict point-shedding beats subtle tiebreaking across multi-deal eliminations.
+            double safeTiebreak = (difficulty == BotDifficulty.HARD && view.eliminationThreshold() == 0)
+                    ? BotInference.neighborhoodSafetyBonus(c, unseenDeck, cutCard)
+                    : 0.0;
+            double totalCost = sol.cost() + breakPenalty + connScore + dangerAdj + oneAwayBonus + rolloutBonus
+                    - safeTiebreak - extraHighCardShed;
+            if (closeCands != null) {
+                closeCands.add(new int[] {i, candMask});
+                closeCosts.add(totalCost);
+            }
             if (totalCost < bestCost) {
                 bestCost = totalCost;
                 best = c;
             }
         }
+        boolean protectSafetyPoints = difficulty == BotDifficulty.HARD
+                && ((shouldHoldInDeals(view, rules) && dealsChipLead(view) > 0)
+                || (view.eliminationThreshold() > 0 && (view.eliminationThreshold() - view.viewerCumulativeScore()) <= 60));
+        if (!protectSafetyPoints && closeCands != null && closeCands.size() >= 2) {
+            List<Integer> order = new ArrayList<>();
+            for (int k = 0; k < closeCands.size(); k++) order.add(k);
+            order.sort(Comparator.comparingDouble(closeCosts::get));
+            double topCost = closeCosts.get(order.get(0));
+            if (closeCosts.get(order.get(1)) - topCost <= 3.5) {
+                int limitCands = Math.min(3, order.size());
+                List<Integer> evalHandIndices = new ArrayList<>(limitCands);
+                List<Integer> evalMasks = new ArrayList<>(limitCands);
+                for (int r = 0; r < limitCands; r++) {
+                    int idx = order.get(r);
+                    if (closeCosts.get(idx) - topCost > 3.5) break;
+                    evalHandIndices.add(closeCands.get(idx)[0]);
+                    evalMasks.add(closeCands.get(idx)[1]);
+                }
+                List<Card> sharedDrawTypes = new ArrayList<>();
+                List<Integer> sharedDrawCounts = new ArrayList<>();
+                collectCloseCallDrawCandidates(evalMasks, solver, unseenDeck, sharedDrawTypes, sharedDrawCounts);
+                double bestLookahead = Double.MAX_VALUE;
+                CardInstance bestLookCard = best;
+                for (int r = 0; r < evalHandIndices.size(); r++) {
+                    int idx = order.get(r);
+                    double cCost = closeCosts.get(idx);
+                    int handIdx = evalHandIndices.get(r);
+                    int candMask = evalMasks.get(r);
+                    double laScore = cCost + closeCallExpectationLookahead(
+                            hand, handIdx, candMask, solver, unseenDeck, cutCard,
+                            view.eliminationThreshold() == 0, sharedDrawTypes, sharedDrawCounts);
+                    if (laScore < bestLookahead) {
+                        bestLookahead = laScore;
+                        bestLookCard = hand.get(handIdx);
+                    }
+                }
+                best = bestLookCard;
+            }
+        }
         return best;
+    }
+
+    /**
+     * Collects a single shared pool of plausible unseen draw cards across all close-call candidates
+     * so every candidate is evaluated apples-to-apples without sampling bias toward one candidate's neighbors.
+     */
+    private static void collectCloseCallDrawCandidates(
+            List<Integer> candMasks,
+            HandSolver solver,
+            BotInference.UnseenDeck unseenDeck,
+            List<Card> drawnTypes,
+            List<Integer> drawnCounts
+    ) {
+        boolean[][] seen = new boolean[com.rummy.engine.model.Suit.values().length][com.rummy.engine.model.Rank.values().length];
+        for (int candMask : candMasks) {
+            HandSolver.Solution baseSol = solver.solve(candMask);
+            for (CardInstance fi : solver.cardsInMask(baseSol.freeMask())) {
+                if (fi.isPrintedJoker()) continue;
+                Card fc = fi.getCard();
+                com.rummy.engine.model.Suit s = fc.suit();
+                int ord = fc.rank().getOrder();
+                for (int d = -2; d <= 2; d++) {
+                    if (d == 0) continue;
+                    int no = ord + d;
+                    if (no < 1 || no > 13) continue;
+                    addDrawCandidateIfUnseen(s, com.rummy.engine.model.Rank.values()[no - 1], unseenDeck, seen, drawnTypes, drawnCounts);
+                }
+                if (fc.rank() == com.rummy.engine.model.Rank.ACE) {
+                    addDrawCandidateIfUnseen(s, com.rummy.engine.model.Rank.KING, unseenDeck, seen, drawnTypes, drawnCounts);
+                    addDrawCandidateIfUnseen(s, com.rummy.engine.model.Rank.QUEEN, unseenDeck, seen, drawnTypes, drawnCounts);
+                } else if (fc.rank() == com.rummy.engine.model.Rank.KING || fc.rank() == com.rummy.engine.model.Rank.QUEEN) {
+                    addDrawCandidateIfUnseen(s, com.rummy.engine.model.Rank.ACE, unseenDeck, seen, drawnTypes, drawnCounts);
+                }
+                for (com.rummy.engine.model.Suit os : com.rummy.engine.model.Suit.values()) {
+                    if (os != s) {
+                        addDrawCandidateIfUnseen(os, fc.rank(), unseenDeck, seen, drawnTypes, drawnCounts);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void addDrawCandidateIfUnseen(
+            com.rummy.engine.model.Suit s,
+            com.rummy.engine.model.Rank r,
+            BotInference.UnseenDeck unseenDeck,
+            boolean[][] seen,
+            List<Card> drawnTypes,
+            List<Integer> drawnCounts
+    ) {
+        if (!seen[s.ordinal()][r.ordinal()]) {
+            int cnt = unseenDeck.unseenCopies(s, r);
+            if (cnt > 0) {
+                seen[s.ordinal()][r.ordinal()] = true;
+                drawnTypes.add(Card.of(s, r));
+                drawnCounts.add(cnt);
+            }
+        }
+    }
+
+    /**
+     * Exact 1-draw expected-improvement lookahead used strictly to break close ties (&lt;= 3.5 cost)
+     * among the top 2–3 discard candidates without disturbing clear-cut heuristic choices.
+     */
+    private static double closeCallExpectationLookahead(
+            List<CardInstance> hand,
+            int discardIdx,
+            int candMask,
+            HandSolver solver,
+            BotInference.UnseenDeck unseenDeck,
+            Card cutCard,
+            boolean cashGame,
+            List<Card> drawnTypes,
+            List<Integer> drawnCounts
+    ) {
+        HandSolver.Solution baseSol = solver.solve(candMask);
+        int totalUnseen = unseenDeck.totalUnseenCards();
+        int jokersLeft = unseenDeck.remainingWildJokers();
+        if (drawnTypes.isEmpty() && jokersLeft <= 0) {
+            return 0.0;
+        }
+        List<CardInstance> base13 = new ArrayList<>(14);
+        for (int i = 0; i < hand.size(); i++) {
+            if (i != discardIdx) base13.add(hand.get(i));
+        }
+        double expectedImprovement = 0.0;
+        int curCost = baseSol.cost();
+        int maxChecks = Math.min(drawnTypes.size(), 18);
+        for (int t = 0; t < maxChecks; t++) {
+            Card drawCard = drawnTypes.get(t);
+            int cnt = drawnCounts.get(t);
+            base13.add(new CardInstance("LA_" + t, drawCard, 1));
+            HandSolver laSolver = new HandSolver(base13, cutCard);
+            int bestAfter = curCost;
+            for (int d = 0; d < base13.size(); d++) {
+                CardInstance dc = base13.get(d);
+                if (dc.isPrintedJoker() || dc.getCard().isWildJoker(cutCard)) continue;
+                int c = laSolver.cost(laSolver.without(d));
+                if (c < bestAfter) bestAfter = c;
+            }
+            base13.remove(base13.size() - 1);
+            int imp = Math.max(0, curCost - bestAfter);
+            if (bestAfter == 0) imp += cashGame ? 20 : 25;
+            expectedImprovement += ((double) cnt / totalUnseen) * imp;
+        }
+        if (jokersLeft > 0) {
+            base13.add(new CardInstance("LA_J", Card.printedJoker(), 1));
+            HandSolver laSolver = new HandSolver(base13, cutCard);
+            int bestAfter = curCost;
+            for (int d = 0; d < base13.size(); d++) {
+                CardInstance dc = base13.get(d);
+                if (dc.isPrintedJoker() || dc.getCard().isWildJoker(cutCard)) continue;
+                int c = laSolver.cost(laSolver.without(d));
+                if (c < bestAfter) bestAfter = c;
+            }
+            base13.remove(base13.size() - 1);
+            int imp = Math.max(0, curCost - bestAfter);
+            if (bestAfter == 0) imp += cashGame ? 20 : 25;
+            expectedImprovement += ((double) jokersLeft / totalUnseen) * imp;
+        }
+        return -expectedImprovement * 1.25;
     }
 
     /**
@@ -645,14 +921,31 @@ public final class BotPlayerAgent implements PlayerAgent {
         TwentyOneCardBotSolver.Evaluation baseline = solver21.evaluate(solver21.fullMask());
         RiskProfile risk = computeRiskProfile(view, rules, cutCard);
         int printedPerDeck = rules != null ? rules.getPrintedJokersPerDeck() : 2;
+        List<Card> knownOpponentCards = knownOpponentHeldCards();
         BotInference.UnseenDeck unseenDeck = BotInference.UnseenDeck.from(
-                hand, view.discardHistory(), cutCard, deckCount, printedPerDeck);
+                hand, view.discardHistory(), knownOpponentCards, cutCard, deckCount, printedPerDeck);
+
+        Card forbiddenCard = null;
+        if (forbiddenCardId != null) {
+            for (CardInstance ci : hand) {
+                if (forbiddenCardId.equals(ci.getInstanceId())) {
+                    forbiddenCard = ci.getCard();
+                    break;
+                }
+            }
+        }
+        final Card drawnOpenCard = (view.isDrawnFromDiscard() && forbiddenCard != null && !forbiddenCard.isPrintedJoker())
+                ? forbiddenCard
+                : null;
 
         CardInstance best = null;
         double bestCost = Double.MAX_VALUE;
         for (int i = 0; i < hand.size(); i++) {
             CardInstance c = hand.get(i);
             if (c.getInstanceId().equals(forbiddenCardId) || c.isPrintedJoker() || c.getCard().isWildJoker(cutCard)) {
+                continue;
+            }
+            if (drawnOpenCard != null && !c.isPrintedJoker() && c.getCard().equals(drawnOpenCard)) {
                 continue;
             }
             TwentyOneCardBotSolver.Evaluation eval = solver21.evaluateWithout(i, baseline);
@@ -685,13 +978,29 @@ public final class BotPlayerAgent implements PlayerAgent {
     private record RiskProfile(double dangerWeight, double extraPointsWeight) {}
 
     private RiskProfile computeRiskProfile(PlayerGameView view, RummyRules rules, Card cutCard) {
+        return computeRiskProfile(view, rules, cutCard, true);
+    }
+
+    private RiskProfile computeRiskProfile(PlayerGameView view, RummyRules rules, Card cutCard, boolean viewerHasPure) {
         double dangerWeight = 0.30;
         double extraPointsWeight = 0.0;
 
         int limit = view.eliminationThreshold();
         int score = view.viewerCumulativeScore();
+        boolean isDeals = rules != null && rules.isDealsGame();
+        boolean anyOpenPick = opponentPicksByPlayer.values().stream().anyMatch(s -> !s.isEmpty());
         boolean opponentWarmingUp = opponentPicksByPlayer.values().stream().anyMatch(s -> s.size() >= 2);
         boolean lateLowDiscard = BotInference.hasLateLowDiscardSignal(opponentDiscardsByPlayer, botTurnCountInDeal, cutCard);
+
+        // Points Rummy (every point is a direct cash loss up to 80): shed isolated high deadwood proactively
+        // when still lacking a pure sequence by turn 4+ or once an opponent starts picking from the open pile.
+        if (difficulty == BotDifficulty.HARD && limit == 0 && !isDeals) {
+            if (!viewerHasPure && botTurnCountInDeal >= 4) {
+                extraPointsWeight = Math.max(extraPointsWeight, 0.22);
+            } else if (anyOpenPick && botTurnCountInDeal >= 3) {
+                extraPointsWeight = Math.max(extraPointsWeight, 0.14);
+            }
+        }
 
         if (difficulty == BotDifficulty.HARD && limit > 0) {
             int remaining = limit - score;
@@ -731,9 +1040,15 @@ public final class BotPlayerAgent implements PlayerAgent {
                 dangerWeight = Math.max(dangerWeight, 0.35);
                 extraPointsWeight = 0.0;
             } else if (lead > 0) {
-                // Gentle safety bias: guard danger moderately and trim unmelded bricks without breaking winning hands
-                dangerWeight = Math.max(dangerWeight, lead > 20 ? 0.38 : 0.34);
-                extraPointsWeight = Math.max(extraPointsWeight, lead <= 60 ? 0.25 : 0.16);
+                if (lead <= 80 && !viewerHasPure) {
+                    // Losing by >= lead forfeits the whole Deals match; keeping points strictly below lead wins it!
+                    dangerWeight = Math.max(dangerWeight, 0.32);
+                    extraPointsWeight = Math.max(extraPointsWeight, botTurnCountInDeal >= 4 ? 0.45 : 0.32);
+                } else {
+                    // Gentle safety bias: guard danger moderately and trim unmelded bricks without breaking winning hands
+                    dangerWeight = Math.max(dangerWeight, lead > 20 ? 0.38 : 0.34);
+                    extraPointsWeight = Math.max(extraPointsWeight, lead <= 60 ? 0.25 : 0.16);
+                }
             }
         }
         return new RiskProfile(dangerWeight, extraPointsWeight);
@@ -812,49 +1127,92 @@ public final class BotPlayerAgent implements PlayerAgent {
         if (nextPlayerId == null) {
             return 0.0;
         }
-        boolean passed = nextPlayerPassedCard(c.getCard(), opponentPassedByPlayer.get(nextPlayerId));
-        boolean rejected = nextPlayerRejected(c.getCard(), opponentDiscardsByPlayer.get(nextPlayerId));
-        // Tiny tiebreaker (-0.25) so same-tier deadwood prefers rejected cards without overruling real point differences
+        boolean passed = nextPlayerPassedCard(nextPlayerId, c.getCard());
+        boolean rejected = nextPlayerRejected(nextPlayerId, c.getCard());
+        // Explicit downstream-rejected signal (-0.75) beats subtle unseen-neighbor tiebreaks without overruling real points
         if (passed) {
-            return rejected ? -5.25 : -5.0;
+            return rejected ? -5.75 : -5.0;
         }
-        return rejected ? -0.25 : 0.0;
+        return rejected ? -0.75 : 0.0;
     }
 
     private int dangerScore(CardInstance c, String nextPlayerId) {
+        boolean ignoreNonNext = (difficulty == BotDifficulty.HARD);
         int danger = !opponentPicksByPlayer.isEmpty() && nextPlayerId != null
-                ? BotInference.heatmapDanger(c, opponentPicksByPlayer, nextPlayerId)
+                ? BotInference.heatmapDanger(c, opponentPicksByPlayer, nextPlayerId, ignoreNonNext)
                 : HandEvaluator.calculateOpponentDangerScore(c, opponentPicks);
         if (danger > 0 && nextPlayerId != null) {
-            if (nextPlayerRejected(c.getCard(), opponentDiscardsByPlayer.get(nextPlayerId))) {
+            if (nextPlayerRejected(nextPlayerId, c.getCard())) {
                 danger /= 2;
             }
-            if (nextPlayerPassedCard(c.getCard(), opponentPassedByPlayer.get(nextPlayerId))) {
+            if (nextPlayerPassedCard(nextPlayerId, c.getCard())) {
                 danger /= 2;
             }
         }
         return danger;
     }
 
-    private static boolean nextPlayerPassedCard(Card card, Set<Card> passedCards) {
-        if (passedCards == null || passedCards.isEmpty()) {
+    private boolean hasNewerAdjacentPick(String playerId, Card card, int refSeq) {
+        if (playerId == null || card == null || card.isPrintedJoker()) {
             return false;
         }
-        return passedCards.contains(card);
+        Map<Card, Integer> pickSeqs = opponentPickSeqByPlayer.get(playerId);
+        if (pickSeqs == null || pickSeqs.isEmpty()) {
+            return false;
+        }
+        for (Map.Entry<Card, Integer> entry : pickSeqs.entrySet()) {
+            if (entry.getValue() <= refSeq) {
+                continue;
+            }
+            Card picked = entry.getKey();
+            if (picked == null || picked.isPrintedJoker()) {
+                continue;
+            }
+            if (picked.rank() == card.rank()) {
+                return true;
+            }
+            if (picked.suit() == card.suit()) {
+                int gapLow = Math.abs(picked.rank().getOrder() - card.rank().getOrder());
+                int gapHigh = Math.abs(picked.rank().getAceHighOrder() - card.rank().getAceHighOrder());
+                if (Math.min(gapLow, gapHigh) <= 2) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
-    private static boolean nextPlayerRejected(Card card, Collection<Card> discards) {
+    private boolean nextPlayerPassedCard(String playerId, Card card) {
+        if (playerId == null || card == null) {
+            return false;
+        }
+        Set<Card> passedCards = opponentPassedByPlayer.get(playerId);
+        if (passedCards == null || !passedCards.contains(card)) {
+            return false;
+        }
+        int passSeq = opponentPassSeqByPlayer.getOrDefault(playerId, Map.of()).getOrDefault(card, 0);
+        return !hasNewerAdjacentPick(playerId, card, passSeq);
+    }
+
+    private boolean nextPlayerRejected(String playerId, Card card) {
+        if (playerId == null || card == null) {
+            return false;
+        }
+        Collection<Card> discards = opponentDiscardsByPlayer.get(playerId);
         if (discards == null) {
             return false;
         }
+        Map<Card, Integer> discardSeqs = opponentDiscardSeqByPlayer.getOrDefault(playerId, Map.of());
         for (Card d : discards) {
-            if (d.rank() == card.rank()) {
-                return true;
-            }
-            if (d.suit() == card.suit()) {
+            boolean matches = d.rank() == card.rank();
+            if (!matches && d.suit() == card.suit()) {
                 int gapLow = Math.abs(d.rank().getOrder() - card.rank().getOrder());
                 int gapHigh = Math.abs(d.rank().getAceHighOrder() - card.rank().getAceHighOrder());
-                if (Math.min(gapLow, gapHigh) <= 1) {
+                matches = Math.min(gapLow, gapHigh) <= 1;
+            }
+            if (matches) {
+                int discardSeq = discardSeqs.getOrDefault(d, 0);
+                if (!hasNewerAdjacentPick(playerId, card, discardSeq)) {
                     return true;
                 }
             }

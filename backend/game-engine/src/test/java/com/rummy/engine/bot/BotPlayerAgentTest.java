@@ -1332,4 +1332,266 @@ class BotPlayerAgentTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("UnseenDeck subtracts opponent-held open picks and face-up cutJoker")
+    void testUnseenDeckSubtractsOpponentPicksAndCutJoker() {
+        Card cut = Card.of(Suit.CLUBS, Rank.SEVEN);
+        Card picked = Card.of(Suit.HEARTS, Rank.FIVE);
+        List<CardInstance> hand = List.of(card(Suit.SPADES, Rank.TWO, "H1"));
+
+        BotInference.UnseenDeck withoutExtras = BotInference.UnseenDeck.from(hand, List.of(), cut, 2, 1);
+        assertThat(withoutExtras.unseenCopies(Suit.CLUBS, Rank.SEVEN)).isEqualTo(1);
+        assertThat(withoutExtras.unseenCopies(Suit.HEARTS, Rank.FIVE)).isEqualTo(2);
+
+        BotInference.UnseenDeck withPick = BotInference.UnseenDeck.from(hand, List.of(), List.of(picked), cut, 2, 1);
+        assertThat(withPick.unseenCopies(Suit.HEARTS, Rank.FIVE)).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("oneDrawExpectationBonus rewards live sequence extension outs when unmeldedCount is 1")
+    void testOneCardLeftoverMeldExtensionOuts() {
+        Card cut = Card.of(Suit.CLUBS, Rank.TWO);
+        List<CardInstance> hand = List.of(
+                card(Suit.HEARTS, Rank.FOUR, "h4"),
+                card(Suit.HEARTS, Rank.FIVE, "h5"),
+                card(Suit.HEARTS, Rank.SIX, "h6"),
+                card(Suit.SPADES, Rank.NINE, "s9"),
+                card(Suit.SPADES, Rank.TEN, "s10"),
+                card(Suit.SPADES, Rank.JACK, "s11"),
+                card(Suit.DIAMONDS, Rank.KING, "dK")
+        );
+        HandSolver solver = new HandSolver(hand, cut);
+        HandSolver.Solution sol = solver.solve(solver.fullMask());
+        assertThat(sol.hasPure()).isTrue();
+        assertThat(sol.hasTwoSequences()).isTrue();
+        assertThat(sol.unmeldedCount()).isEqualTo(1);
+
+        List<com.rummy.engine.rules.CardGroup> groups = solver.bestGroups(solver.fullMask());
+        BotInference.UnseenDeck deck = BotInference.UnseenDeck.from(hand, List.of(), cut, 2, 1);
+        double bonus = BotInference.oneDrawExpectationBonus(
+                sol, solver.cardsInMask(sol.freeMask()), groups, deck, cut);
+        assertThat(bonus).isNegative();
+    }
+
+    @Test
+    @DisplayName("Stale discard safety is invalidated when opponent later picks an adjacent card")
+    void testStaleDiscardSafetyInvalidatedByNewerAdjacentPick() {
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "ProBot", BotDifficulty.HARD, neverHesitates());
+        // Turn 1: Opponent throws 10♠ (looks safe initially)
+        bot.recordOpponentDiscard("OPP_1", Card.of(Suit.SPADES, Rank.TEN));
+        // Turn 4: Opponent picks 8♠ from open pile — now 10♠ is HOT again (gap 2, danger 50; NOT halved to 25!)
+        bot.recordOpponentPick("OPP_1", Card.of(Suit.SPADES, Rank.EIGHT));
+
+        // 3 pure sequences + 1 set (12 cards) + two loose deadwood cards: 10♠ (HOT) vs 2♣ (SAFE)
+        List<CardInstance> hand = List.of(
+                card(Suit.HEARTS, Rank.FOUR, "h4"), card(Suit.HEARTS, Rank.FIVE, "h5"), card(Suit.HEARTS, Rank.SIX, "h6"),
+                card(Suit.DIAMONDS, Rank.FOUR, "d4"), card(Suit.DIAMONDS, Rank.FIVE, "d5"), card(Suit.DIAMONDS, Rank.SIX, "d6"),
+                card(Suit.CLUBS, Rank.JACK, "cJ"), card(Suit.CLUBS, Rank.QUEEN, "cQ"), card(Suit.CLUBS, Rank.KING, "cK"),
+                card(Suit.HEARTS, Rank.NINE, "h9"), card(Suit.DIAMONDS, Rank.NINE, "d9"), card(Suit.CLUBS, Rank.NINE, "c9"),
+                card(Suit.SPADES, Rank.TEN, "10S_HOT"),
+                card(Suit.CLUBS, Rank.TWO, "2C_SAFE")
+        );
+        PlayerGameView.OpponentView opp = new PlayerGameView.OpponentView(
+                "OPP_1", "Opp", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null);
+        PlayerGameView view = new PlayerGameView(
+                "T1", "G1", "BOT_1", GameStatus.IN_PROGRESS, 1L,
+                hand, List.of(opp), null, card(Suit.CLUBS, Rank.ACE, "J_CUT"), 70,
+                "BOT_1", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "POINTS_13", 1, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, "10S_HOT", false
+        );
+
+        // With stale bug (halved danger=25): discard 10S costs -10 + 7.5 - 0.25 = -2.75 < 2C (-2.0) -> feeds 10S!
+        // With fix (full danger=50): discard 10S costs -10 + 15.0 = +5.0 > 2C (-2.0) -> safely discards 2C!
+        GameCommand cmd = bot.decideAction(view, rules);
+        assertThat(cmd).isInstanceOf(DiscardCommand.class);
+        assertThat(((DiscardCommand) cmd).cardInstanceId()).isEqualTo("2C_SAFE");
+    }
+
+    @Test
+    @DisplayName("Pre-pure connector score protects natural card next to same-suit wild joker rank")
+    void testPrePureConnectorProtectsNaturalSuitWildCard() {
+        Card cut = Card.of(Suit.CLUBS, Rank.SEVEN);
+        CardInstance sixHearts = card(Suit.HEARTS, Rank.SIX, "6H");
+        CardInstance sevenHearts = card(Suit.HEARTS, Rank.SEVEN, "7H_WILD");
+        List<CardInstance> pool = List.of(sixHearts, sevenHearts);
+
+        int withoutWild = HandEvaluator.calculateConnectorScore(
+                sixHearts, pool, pool, List.of(), cut, List.of(), 2, false, false);
+        int withWild = HandEvaluator.calculateConnectorScore(
+                sixHearts, pool, pool, List.of(), cut, List.of(), 2, false, true);
+
+        assertThat(withoutWild).isZero();
+        assertThat(withWild).isGreaterThanOrEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("neighborhoodSafetyBonus rates dead-neighbor edge cards safer than wide-open middle cards")
+    void testNeighborhoodSafetyBonusPrefersDeadCards() {
+        Card cut = Card.of(Suit.CLUBS, Rank.ACE);
+        CardInstance middleHot = card(Suit.HEARTS, Rank.SEVEN, "7H");
+        CardInstance edgeDead = card(Suit.SPADES, Rank.KING, "KS");
+        List<CardInstance> discards = List.of(
+                card(Suit.SPADES, Rank.QUEEN, "q1"), card(Suit.SPADES, Rank.QUEEN, "q2"),
+                card(Suit.SPADES, Rank.JACK, "j1"), card(Suit.SPADES, Rank.JACK, "j2"),
+                card(Suit.SPADES, Rank.ACE, "a1"), card(Suit.SPADES, Rank.ACE, "a2"),
+                card(Suit.HEARTS, Rank.KING, "hk1"), card(Suit.HEARTS, Rank.KING, "hk2"),
+                card(Suit.DIAMONDS, Rank.KING, "dk1"), card(Suit.DIAMONDS, Rank.KING, "dk2"),
+                card(Suit.CLUBS, Rank.KING, "ck1"), card(Suit.CLUBS, Rank.KING, "ck2")
+        );
+        BotInference.UnseenDeck deck = BotInference.UnseenDeck.from(List.of(), discards, cut, 2, 1);
+
+        double hotScore = BotInference.neighborhoodSafetyBonus(middleHot, deck, cut);
+        double deadScore = BotInference.neighborhoodSafetyBonus(edgeDead, deck, cut);
+        assertThat(deadScore).isGreaterThan(hotScore);
+    }
+
+    @Test
+    @DisplayName("heatmapDanger ignores non-next players when ignoreNonNext=true while protecting against next clockwise player")
+    void testHeatmapDangerIgnoresNonNextOpponents() {
+        CardInstance candidate = card(Suit.HEARTS, Rank.SIX, "6H");
+        java.util.Map<String, java.util.Set<Card>> picksByPlayer = java.util.Map.of(
+                "FAR_OPP", java.util.Set.of(Card.of(Suit.HEARTS, Rank.SEVEN), Card.of(Suit.HEARTS, Rank.FIVE)),
+                "NEXT_OPP", java.util.Set.of(Card.of(Suit.CLUBS, Rank.TEN))
+        );
+
+        int legacyDanger = BotInference.heatmapDanger(candidate, picksByPlayer, "NEXT_OPP", false);
+        int downstreamOnlyDanger = BotInference.heatmapDanger(candidate, picksByPlayer, "NEXT_OPP", true);
+        assertThat(legacyDanger).isGreaterThan(0);
+        assertThat(downstreamOnlyDanger).isZero();
+
+        CardInstance hotForNext = card(Suit.CLUBS, Rank.JACK, "JC");
+        assertThat(BotInference.heatmapDanger(hotForNext, picksByPlayer, "NEXT_OPP", true)).isEqualTo(100);
+    }
+
+    @Test
+    @DisplayName("HARD bot refuses to break its completed 2nd sequence just to avoid feeding an adjacent deadwood card")
+    void testDangerDoesNotBreakSecondSequenceOrCompletedSet() {
+        BotPlayerAgent bot = new BotPlayerAgent("B1", "Arjun", BotDifficulty.HARD, neverHesitates());
+        // Simulate hot next clockwise opponent who picked 7H + 8H (making 6H danger = 120 -> dangerAdj = +36!)
+        bot.recordOpponentPick("NEXT", Card.of(Suit.HEARTS, Rank.SEVEN));
+        bot.recordOpponentPick("NEXT", Card.of(Suit.HEARTS, Rank.EIGHT));
+
+        List<CardInstance> hand = List.of(
+                // Pure sequence (3 cards)
+                card(Suit.CLUBS, Rank.TWO, "2C"),
+                card(Suit.CLUBS, Rank.THREE, "3C"),
+                card(Suit.CLUBS, Rank.FOUR, "4C"),
+                // Completed 2nd sequence (3 low cards - must NOT be broken even when 6H_DEAD is hot!)
+                card(Suit.SPADES, Rank.TWO, "2S"),
+                card(Suit.SPADES, Rank.THREE, "3S"),
+                card(Suit.SPADES, Rank.FOUR, "4S"),
+                // Completed set (3 cards - must NOT be broken!)
+                card(Suit.HEARTS, Rank.NINE, "9H"),
+                card(Suit.CLUBS, Rank.NINE, "9C"),
+                card(Suit.DIAMONDS, Rank.NINE, "9D"),
+                // Two incomplete pairs + hot deadwood (non-winning 14-card hand)
+                card(Suit.DIAMONDS, Rank.QUEEN, "QD"),
+                card(Suit.CLUBS, Rank.QUEEN, "QC"),
+                card(Suit.DIAMONDS, Rank.FOUR, "4D"),
+                card(Suit.DIAMONDS, Rank.FIVE, "5D"),
+                card(Suit.HEARTS, Rank.SIX, "6H_DEAD")
+        );
+
+        PlayerGameView.OpponentView opp = new PlayerGameView.OpponentView(
+                "NEXT", "Ravi", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null);
+        PlayerGameView view = new PlayerGameView(
+                "T1", "G1", "B1", GameStatus.IN_PROGRESS, 1L,
+                hand, List.of(opp), null, card(Suit.DIAMONDS, Rank.KING, "J_CUT"), 70,
+                "B1", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "POINTS_13", 1, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, "6H_DEAD", false
+        );
+
+        GameCommand cmd = bot.decideAction(view, rules);
+        assertThat(cmd).isInstanceOf(DiscardCommand.class);
+        String discardedId = ((DiscardCommand) cmd).cardInstanceId();
+        assertThat(discardedId).isNotIn("2C", "3C", "4C", "2S", "3S", "4S", "9H", "9C", "9D");
+    }
+
+    @Test
+    @DisplayName("Deals Rummy final-deal small lead without pure sequence sheds high deadwood aggressively")
+    void testDealsFinalRoundSmallLeadWithoutPureShedsHighDeadwood() {
+        DealsRummyRules deals2 = new DealsRummyRules("DEALS_2", 2);
+        // No pure sequence, total points = 70 (< 80 cap); leading 180 vs 135 (+45 <= 80).
+        List<CardInstance> hand = List.of(
+                card(Suit.SPADES, Rank.ACE, "AS_W"),
+                card(Suit.HEARTS, Rank.ACE, "AH_W"),
+                card(Suit.DIAMONDS, Rank.ACE, "AD_W"),
+                card(Suit.CLUBS, Rank.TWO, "2C"),
+                card(Suit.CLUBS, Rank.FIVE, "5C"),
+                card(Suit.CLUBS, Rank.EIGHT, "8C"),
+                card(Suit.DIAMONDS, Rank.THREE, "3D"),
+                card(Suit.DIAMONDS, Rank.SIX, "6D"),
+                card(Suit.DIAMONDS, Rank.NINE, "9D"),
+                card(Suit.HEARTS, Rank.FOUR, "4H"),
+                card(Suit.HEARTS, Rank.SEVEN, "7H"),
+                card(Suit.SPADES, Rank.SIX, "6S"),
+                card(Suit.SPADES, Rank.KING, "KS_HIGH"),
+                card(Suit.CLUBS, Rank.THREE, "3C_LOW")
+        );
+        List<PlayerGameView.OpponentView> leadOpp = List.of(
+                new PlayerGameView.OpponentView("OPP", "Opp", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 135L, null)
+        );
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "Computer", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView view = new PlayerGameView(
+                "T1", "G_DEALS", "BOT_1", GameStatus.IN_PROGRESS, 4L,
+                hand, leadOpp, null, card(Suit.CLUBS, Rank.ACE, "CUT_A"), 60,
+                "BOT_1", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "DEALS_2", 2, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 2, 180L, true, null, false
+        );
+
+        GameCommand cmd = bot.decideAction(view, deals2);
+        assertThat(cmd).isInstanceOf(DiscardCommand.class);
+        assertThat(((DiscardCommand) cmd).cardInstanceId()).isEqualTo("KS_HIGH");
+    }
+
+    @Test
+    @DisplayName("Close-call lookahead resolves tied discard candidates cleanly including Ace-high wrap neighbors")
+    void testCloseCallLookaheadHandlesAceHighWrap() {
+        List<CardInstance> hand = List.of(
+                // Pure sequence
+                card(Suit.CLUBS, Rank.TWO, "2C"),
+                card(Suit.CLUBS, Rank.THREE, "3C"),
+                card(Suit.CLUBS, Rank.FOUR, "4C"),
+                // 2nd sequence
+                card(Suit.SPADES, Rank.FOUR, "4S"),
+                card(Suit.SPADES, Rank.FIVE, "5S"),
+                card(Suit.SPADES, Rank.SIX, "6S"),
+                // Completed set
+                card(Suit.HEARTS, Rank.EIGHT, "8H"),
+                card(Suit.DIAMONDS, Rank.EIGHT, "8D"),
+                card(Suit.CLUBS, Rank.EIGHT, "8C"),
+                // Ace-high Q-K pair (live Aces) vs isolated deadwood pair candidates
+                card(Suit.HEARTS, Rank.QUEEN, "QH"),
+                card(Suit.HEARTS, Rank.KING, "KH"),
+                card(Suit.DIAMONDS, Rank.JACK, "JD"),
+                card(Suit.DIAMONDS, Rank.QUEEN, "QD"),
+                card(Suit.CLUBS, Rank.KING, "KC")
+        );
+        // Make J-Q-K-A around Diamonds dead so H Q-K (live Ace wrap) is strictly better to keep
+        List<CardInstance> discards = List.of(
+                card(Suit.DIAMONDS, Rank.TEN, "dt1"), card(Suit.DIAMONDS, Rank.TEN, "dt2"),
+                card(Suit.DIAMONDS, Rank.KING, "dk1"), card(Suit.DIAMONDS, Rank.KING, "dk2"),
+                card(Suit.CLUBS, Rank.JACK, "cj1"), card(Suit.CLUBS, Rank.JACK, "cj2")
+        );
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "Computer", BotDifficulty.HARD, neverHesitates());
+        PlayerGameView view = new PlayerGameView(
+                "T1", "G1", "BOT_1", GameStatus.IN_PROGRESS, 3L,
+                hand, List.of(), null, card(Suit.SPADES, Rank.NINE, "CUT_9"), 55,
+                "BOT_1", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, discards, 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "POINTS_13", 1, 0, 0, false, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+
+        GameCommand cmd = bot.decideAction(view, rules);
+        assertThat(cmd).isInstanceOf(DiscardCommand.class);
+        assertThat(((DiscardCommand) cmd).cardInstanceId()).isNotIn("2C", "3C", "4C", "4S", "5S", "6S", "8H", "8D", "8C");
+    }
 }

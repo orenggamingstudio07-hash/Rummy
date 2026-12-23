@@ -4,6 +4,8 @@ import com.rummy.engine.model.Card;
 import com.rummy.engine.model.CardInstance;
 import com.rummy.engine.model.Rank;
 import com.rummy.engine.model.Suit;
+import com.rummy.engine.rules.CardGroup;
+import com.rummy.engine.rules.GroupType;
 
 import java.util.*;
 
@@ -31,6 +33,7 @@ final class BotInference {
         private UnseenDeck(
                 List<CardInstance> hand,
                 List<CardInstance> discardHistory,
+                Collection<Card> extraKnownCards,
                 Card cutJoker,
                 int deckCount,
                 int printedJokersPerDeck
@@ -46,6 +49,11 @@ final class BotInference {
 
             pjSeen += markSeen(hand, pjTotal);
             pjSeen += markSeen(discardHistory, pjTotal);
+            pjSeen += markSeenCards(extraKnownCards, pjTotal - pjSeen);
+            // The face-up cut wild joker card lies pinned beneath the closed deck for the entire deal.
+            if (cutJoker != null) {
+                pjSeen += markSingleCard(cutJoker, pjTotal - pjSeen);
+            }
 
             this.remainingPrintedJokers = Math.max(0, pjTotal - pjSeen);
             int wildRankLeft = 0;
@@ -87,6 +95,30 @@ final class BotInference {
             return pj;
         }
 
+        private int markSeenCards(Collection<Card> list, int pjRemaining) {
+            if (list == null || list.isEmpty()) {
+                return 0;
+            }
+            int pj = 0;
+            for (Card c : list) {
+                if (c == null) continue;
+                pj += markSingleCard(c, pjRemaining - pj);
+            }
+            return pj;
+        }
+
+        private int markSingleCard(Card c, int pjRemaining) {
+            if (c.isPrintedJoker()) {
+                return pjRemaining > 0 ? 1 : 0;
+            }
+            int s = c.suit().ordinal();
+            int r = c.rank().ordinal();
+            if (copies[s][r] > 0) {
+                copies[s][r]--;
+            }
+            return 0;
+        }
+
         static UnseenDeck from(
                 List<CardInstance> hand,
                 List<CardInstance> discardHistory,
@@ -94,7 +126,18 @@ final class BotInference {
                 int deckCount,
                 int printedJokersPerDeck
         ) {
-            return new UnseenDeck(hand, discardHistory, cutJoker, deckCount, printedJokersPerDeck);
+            return new UnseenDeck(hand, discardHistory, List.of(), cutJoker, deckCount, printedJokersPerDeck);
+        }
+
+        static UnseenDeck from(
+                List<CardInstance> hand,
+                List<CardInstance> discardHistory,
+                Collection<Card> extraKnownCards,
+                Card cutJoker,
+                int deckCount,
+                int printedJokersPerDeck
+        ) {
+            return new UnseenDeck(hand, discardHistory, extraKnownCards, cutJoker, deckCount, printedJokersPerDeck);
         }
 
         int unseenCopies(Suit suit, Rank rank) {
@@ -130,14 +173,122 @@ final class BotInference {
             UnseenDeck deck,
             Card cutJoker
     ) {
-        if (sol == null) {
+        return oneDrawExpectationBonus(sol, freeCards, List.of(), deck, cutJoker);
+    }
+
+    static double oneDrawExpectationBonus(
+            HandSolver.Solution sol,
+            List<CardInstance> freeCards,
+            List<CardGroup> groups,
+            UnseenDeck deck,
+            Card cutJoker
+    ) {
+        if (sol == null || deck == null) {
             return 0.0;
+        }
+        // 1-card leftover (e.g. 4 valid melds + 1 extra card): ANY card extending a meld or ANY joker wins immediately!
+        if (sol.hasPure() && sol.hasTwoSequences() && sol.unmeldedCount() == 1 && groups != null && !groups.isEmpty()) {
+            double extOuts = countMeldExtensionOuts(groups, deck, cutJoker);
+            double jokerOuts = deck.remainingWildJokers() * 0.85;
+            double finishOuts = extOuts + jokerOuts;
+            if (finishOuts <= 0.5) {
+                return 8.0;
+            }
+            return -Math.min(14.0, finishOuts * 1.45);
         }
         double pureWeight = !sol.hasPure() ? 2.4 : (!sol.hasTwoSequences() ? 1.7 : 1.15);
         double secondaryWeight = sol.hasPure() ? 0.95 : 0.35;
         boolean oneAway = sol.hasPure() && sol.hasTwoSequences() && sol.unmeldedCount() <= 2;
         return computeExpectationBonus(
                 freeCards, deck, cutJoker, false, sol.hasPure(), pureWeight, secondaryWeight, oneAway, 35.0);
+    }
+
+    private static double countMeldExtensionOuts(List<CardGroup> groups, UnseenDeck deck, Card cutJoker) {
+        boolean[][] counted = new boolean[SUIT_COUNT][RANK_COUNT];
+        for (CardGroup group : groups) {
+            if (group == null || group.size() < 3) continue;
+            GroupType type = HandEvaluator.classifyCandidateGroup(group, cutJoker);
+            if (type == GroupType.PURE_SEQUENCE || type == GroupType.IMPURE_SEQUENCE) {
+                markSequenceExtensionOuts(group, cutJoker, counted);
+            } else if (type == GroupType.SET && group.size() == 3) {
+                markSetExtensionOuts(group, cutJoker, counted);
+            }
+        }
+        double outs = 0.0;
+        for (int s = 0; s < SUIT_COUNT; s++) {
+            Suit suit = Suit.values()[s];
+            for (int r = 0; r < RANK_COUNT; r++) {
+                if (counted[s][r]) {
+                    outs += deck.weightedLiveOuts(suit, Rank.values()[r]);
+                }
+            }
+        }
+        return outs;
+    }
+
+    private static void markSequenceExtensionOuts(CardGroup group, Card cutJoker, boolean[][] counted) {
+        List<CardInstance> cards = group.getCards();
+        boolean isPure = HandEvaluator.classifyCandidateGroup(group, cutJoker) == GroupType.PURE_SEQUENCE;
+        List<Card> naturals = new ArrayList<>();
+        int jokerCount = 0;
+        for (CardInstance ci : cards) {
+            if (!isPure && (ci.isPrintedJoker() || ci.getCard().isWildJoker(cutJoker))) {
+                jokerCount++;
+            } else if (!ci.isPrintedJoker()) {
+                naturals.add(ci.getCard());
+            }
+        }
+        if (naturals.isEmpty()) return;
+        Suit suit = naturals.get(0).suit();
+        if (suit == null) return;
+
+        // Try both Ace-low and Ace-high interpretations; mark immediate adjacent ends if valid span fits.
+        for (boolean aceHigh : new boolean[] {false, true}) {
+            int minOrd = Integer.MAX_VALUE;
+            int maxOrd = Integer.MIN_VALUE;
+            Set<Integer> distinct = new HashSet<>();
+            boolean dup = false;
+            for (Card c : naturals) {
+                int ord = aceHigh ? c.rank().getAceHighOrder() : c.rank().getOrder();
+                if (!distinct.add(ord)) {
+                    dup = true;
+                    break;
+                }
+                minOrd = Math.min(minOrd, ord);
+                maxOrd = Math.max(maxOrd, ord);
+            }
+            if (dup) continue;
+            int span = maxOrd - minOrd + 1;
+            int gaps = span - naturals.size();
+            if (gaps <= jokerCount && span <= 13) {
+                int slack = Math.max(0, jokerCount - gaps);
+                int lowBound = Math.max(1, minOrd - 1 - slack);
+                int highBound = Math.min(aceHigh ? 14 : 13, maxOrd + 1 + slack);
+                for (int ord = lowBound; ord <= highBound; ord++) {
+                    if (distinct.contains(ord)) continue;
+                    Rank r = rankForAceOrder(ord);
+                    if (r != null) {
+                        counted[suit.ordinal()][r.ordinal()] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    private static void markSetExtensionOuts(CardGroup group, Card cutJoker, boolean[][] counted) {
+        Rank rank = null;
+        boolean[] seenSuit = new boolean[SUIT_COUNT];
+        for (CardInstance ci : group.getCards()) {
+            if (ci.isPrintedJoker() || ci.getCard().isWildJoker(cutJoker)) continue;
+            rank = ci.getCard().rank();
+            seenSuit[ci.getCard().suit().ordinal()] = true;
+        }
+        if (rank == null) return;
+        for (int s = 0; s < SUIT_COUNT; s++) {
+            if (!seenSuit[s]) {
+                counted[s][rank.ordinal()] = true;
+            }
+        }
     }
 
     /**
@@ -183,12 +334,17 @@ final class BotInference {
         int m = freeCards.size();
         for (int i = 0; i < m; i++) {
             CardInstance aInst = freeCards.get(i);
-            if (aInst.isPrintedJoker() || aInst.getCard().isWildJoker(cutJoker)) continue;
+            if (aInst.isPrintedJoker()) continue;
+            boolean aWild = aInst.getCard().isWildJoker(cutJoker);
+            // Allow non-printed wild-rank cards to pair naturally in their own suit when building a pure sequence.
+            if (aWild && countJokerOuts) continue;
             Card a = aInst.getCard();
 
             for (int j = i + 1; j < m; j++) {
                 CardInstance bInst = freeCards.get(j);
-                if (bInst.isPrintedJoker() || bInst.getCard().isWildJoker(cutJoker)) continue;
+                if (bInst.isPrintedJoker()) continue;
+                boolean bWild = bInst.getCard().isWildJoker(cutJoker);
+                if (bWild && countJokerOuts) continue;
                 Card b = bInst.getCard();
 
                 if (a.suit() == b.suit()) {
@@ -199,7 +355,9 @@ final class BotInference {
                     if (d == 0 && includeTunnela) {
                         markPureOut(pureOut, a.suit(), a.rank());
                     } else if (d == 1) {
-                        hasConnectablePairForJoker = true;
+                        if (!aWild && !bWild) {
+                            hasConnectablePairForJoker = true;
+                        }
                         boolean useAceHigh = dHigh == 1 && dLow > 1;
                         int minOrd = useAceHigh
                                 ? Math.min(a.rank().getAceHighOrder(), b.rank().getAceHighOrder())
@@ -210,7 +368,9 @@ final class BotInference {
                         markPureOut(pureOut, a.suit(), rankForAceOrder(minOrd - 1));
                         markPureOut(pureOut, a.suit(), rankForAceOrder(maxOrd + 1));
                     } else if (d == 2) {
-                        hasConnectablePairForJoker = true;
+                        if (!aWild && !bWild) {
+                            hasConnectablePairForJoker = true;
+                        }
                         Rank gap;
                         if (dHigh == 2 && (a.rank() == Rank.ACE || b.rank() == Rank.ACE)) {
                             gap = Rank.KING;
@@ -220,7 +380,7 @@ final class BotInference {
                         }
                         markPureOut(pureOut, a.suit(), gap);
                     }
-                } else if (a.rank() == b.rank()) {
+                } else if (!aWild && !bWild && a.rank() == b.rank()) {
                     hasConnectablePairForJoker = true;
                     for (Suit s : Suit.values()) {
                         if (s != a.suit() && s != b.suit()) {
@@ -264,12 +424,53 @@ final class BotInference {
     }
 
     /**
-     * Computes opponent-weighted danger including cluster extension signals and global non-next opponent risk.
+     * Gentle safe-discard tiebreaker favoring cards whose adjacent same-suit neighbors and other-suit
+     * twins are mostly dead (already visible in hand, discards, cutJoker, or opponent-held picks).
+     * Returns 0.0 (wide-open middle card) up to ~1.5 (completely dead card).
+     */
+    static double neighborhoodSafetyBonus(CardInstance candidate, UnseenDeck deck, Card cutJoker) {
+        if (candidate == null || candidate.isPrintedJoker() || deck == null || candidate.getCard().isWildJoker(cutJoker)) {
+            return 0.0;
+        }
+        Card c = candidate.getCard();
+        Suit s = c.suit();
+        Rank r = c.rank();
+        double liveNeighbors = 0.0;
+
+        for (int ord : new int[] {r.getOrder() - 1, r.getOrder() + 1}) {
+            Rank nr = rankForAceOrder(ord);
+            if (nr != null) liveNeighbors += deck.unseenCopies(s, nr);
+        }
+        if (r == Rank.ACE) liveNeighbors += deck.unseenCopies(s, Rank.KING);
+        if (r == Rank.KING) liveNeighbors += deck.unseenCopies(s, Rank.ACE);
+        for (int ord : new int[] {r.getOrder() - 2, r.getOrder() + 2}) {
+            Rank nr = rankForAceOrder(ord);
+            if (nr != null) liveNeighbors += 0.5 * deck.unseenCopies(s, nr);
+        }
+        for (Suit os : Suit.values()) {
+            if (os != s) liveNeighbors += 0.65 * deck.unseenCopies(os, r);
+        }
+        return Math.max(0.0, 1.5 - liveNeighbors * 0.14);
+    }
+
+    /**
+     * Computes opponent-weighted danger including cluster extension signals.
+     * In Rummy only the immediate next clockwise player can pick a discarded card,
+     * so callers targeting downstream defense can pass {@code ignoreNonNext = true}.
      */
     static int heatmapDanger(
             CardInstance candidate,
             Map<String, Set<Card>> picksByPlayer,
             String nextPlayerId
+    ) {
+        return heatmapDanger(candidate, picksByPlayer, nextPlayerId, false);
+    }
+
+    static int heatmapDanger(
+            CardInstance candidate,
+            Map<String, Set<Card>> picksByPlayer,
+            String nextPlayerId,
+            boolean ignoreNonNext
     ) {
         if (candidate == null || candidate.isPrintedJoker() || picksByPlayer == null || picksByPlayer.isEmpty()) {
             return 0;
@@ -283,6 +484,7 @@ final class BotInference {
             if (picks == null || picks.isEmpty()) continue;
 
             boolean isNext = nextPlayerId != null && nextPlayerId.equals(oppId);
+            if (ignoreNonNext && !isNext) continue;
             double baseMult = isNext ? 2.5 : 0.85;
 
             int suitNearCount = 0;

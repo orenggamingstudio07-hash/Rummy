@@ -586,6 +586,22 @@ public final class HandEvaluator {
             int deckCount,
             boolean includeTunnelaPairs
     ) {
+        return calculateConnectorScore(
+                candidate, connectorPool, fullHand, List.of(), cutJoker, discardHistory, deckCount,
+                includeTunnelaPairs, false);
+    }
+
+    public static int calculateConnectorScore(
+            CardInstance candidate,
+            List<CardInstance> connectorPool,
+            List<CardInstance> fullHand,
+            Collection<Card> extraKnownCards,
+            Card cutJoker,
+            List<CardInstance> discardHistory,
+            int deckCount,
+            boolean includeTunnelaPairs,
+            boolean protectPureWithWildSuit
+    ) {
         if (candidate == null || connectorPool == null || candidate.isPrintedJoker() || candidate.getCard().isWildJoker(cutJoker)) {
             return 0;
         }
@@ -601,7 +617,11 @@ public final class HandEvaluator {
             if (other == null || other.getInstanceId().equals(candidate.getInstanceId())) {
                 continue;
             }
-            if (other.isPrintedJoker() || other.getCard().isWildJoker(cutJoker)) {
+            if (other.isPrintedJoker()) {
+                continue;
+            }
+            boolean otherIsWild = other.getCard().isWildJoker(cutJoker);
+            if (otherIsWild && !protectPureWithWildSuit) {
                 continue;
             }
             Card oc = other.getCard();
@@ -611,8 +631,8 @@ public final class HandEvaluator {
                 int dHigh = Math.abs(card.rank().getAceHighOrder() - oc.rank().getAceHighOrder());
                 int d = Math.min(dLow, dHigh);
 
-                if (d == 0 && includeTunnelaPairs) {
-                    int deadSame = countKnownCopies(card.suit(), card.rank(), seenPool, discardHistory);
+                if (d == 0 && includeTunnelaPairs && !otherIsWild) {
+                    int deadSame = countKnownCopies(card.suit(), card.rank(), seenPool, discardHistory, extraKnownCards, cutJoker);
                     int outsSame = Math.max(0, activeDeckCount - deadSame);
                     if (outsSame > 0) {
                         bestTunnelaScore = Math.max(bestTunnelaScore, outsSame * 12);
@@ -632,8 +652,8 @@ public final class HandEvaluator {
                     com.rummy.engine.model.Rank lower = rankForAceAwareOrder(minOrd - 1);
                     com.rummy.engine.model.Rank higher = rankForAceAwareOrder(maxOrd + 1);
 
-                    double outsLower = liveOutsWeight(card.suit(), lower, seenPool, discardHistory, activeDeckCount, cutJoker);
-                    double outsHigher = liveOutsWeight(card.suit(), higher, seenPool, discardHistory, activeDeckCount, cutJoker);
+                    double outsLower = liveOutsWeight(card.suit(), lower, seenPool, discardHistory, extraKnownCards, activeDeckCount, cutJoker);
+                    double outsHigher = liveOutsWeight(card.suit(), higher, seenPool, discardHistory, extraKnownCards, activeDeckCount, cutJoker);
                     int score = (int) Math.round((outsLower + outsHigher) * 5.0);
                     bestRunScore = Math.max(bestRunScore, score);
                 } else if (d == 2) {
@@ -646,15 +666,15 @@ public final class HandEvaluator {
                                 ? com.rummy.engine.model.Rank.values()[minOrder]
                                 : null;
                     }
-                    double outsGap = liveOutsWeight(card.suit(), gapRank, seenPool, discardHistory, activeDeckCount, cutJoker);
+                    double outsGap = liveOutsWeight(card.suit(), gapRank, seenPool, discardHistory, extraKnownCards, activeDeckCount, cutJoker);
                     int score = (int) Math.round(outsGap * 5.0);
                     bestGapScore = Math.max(bestGapScore, score);
                 }
-            } else if (card.rank() == oc.rank()) {
+            } else if (!otherIsWild && card.rank() == oc.rank()) {
                 double outs = 0;
                 for (com.rummy.engine.model.Suit s : com.rummy.engine.model.Suit.values()) {
                     if (s != card.suit() && s != oc.suit()) {
-                        outs += liveOutsWeight(s, card.rank(), seenPool, discardHistory, activeDeckCount, cutJoker);
+                        outs += liveOutsWeight(s, card.rank(), seenPool, discardHistory, extraKnownCards, activeDeckCount, cutJoker);
                     }
                 }
                 if (outs > 0) {
@@ -682,18 +702,41 @@ public final class HandEvaluator {
         return com.rummy.engine.model.Rank.values()[order - 1];
     }
 
+    private static int countKnownCopies(
+            com.rummy.engine.model.Suit suit,
+            com.rummy.engine.model.Rank rank,
+            List<CardInstance> hand,
+            List<CardInstance> discardHistory,
+            Collection<Card> extraKnownCards,
+            Card cutJoker
+    ) {
+        int count = countKnownCopies(suit, rank, hand, discardHistory);
+        if (extraKnownCards != null && !extraKnownCards.isEmpty()) {
+            for (Card c : extraKnownCards) {
+                if (c != null && !c.isPrintedJoker() && c.suit() == suit && c.rank() == rank) {
+                    count++;
+                }
+            }
+        }
+        if (cutJoker != null && !cutJoker.isPrintedJoker() && cutJoker.suit() == suit && cutJoker.rank() == rank) {
+            count++;
+        }
+        return count;
+    }
+
     private static double liveOutsWeight(
             com.rummy.engine.model.Suit suit,
             com.rummy.engine.model.Rank rank,
             List<CardInstance> seenPool,
             List<CardInstance> discardHistory,
+            Collection<Card> extraKnownCards,
             int activeDeckCount,
             Card cutJoker
     ) {
         if (suit == null || rank == null) {
             return 0.0;
         }
-        int dead = countKnownCopies(suit, rank, seenPool, discardHistory);
+        int dead = countKnownCopies(suit, rank, seenPool, discardHistory, extraKnownCards, cutJoker);
         int outs = Math.max(0, activeDeckCount - dead);
         if (outs == 0) {
             return 0.0;
