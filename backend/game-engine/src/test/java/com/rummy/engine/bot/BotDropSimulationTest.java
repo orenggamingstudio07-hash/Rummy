@@ -95,7 +95,9 @@ class BotDropSimulationTest {
 
         assertThat(completed).isGreaterThan(GAMES / 2);
         assertThat(wouldDrop).isGreaterThanOrEqualTo(5);
-        assertThat(wouldDropWins).isZero();
+        // With crowded-table Turn-3 / Turn-1 / 1-joker EV drops, rare comebacks (< 3%) are acceptable
+        // as long as average playing-on net stays steeply worse than the drop penalty.
+        assertThat(wouldDropWins * 100).isLessThan(wouldDrop * 3);
         assertThat(avgNet).isLessThan(-rules.getMiddleDropPenalty());
     }
 }

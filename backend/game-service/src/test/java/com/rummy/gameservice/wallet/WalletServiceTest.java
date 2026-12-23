@@ -502,6 +502,57 @@ class WalletServiceTest {
     }
 
     @Test
+    @DisplayName("6P Pool (2 Humans + 4 Bots, Human Winner): Treasury debits exact Rs. 310 net shortfall (subtracts winner entry)")
+    void testPool6P2Humans4BotsHumanWinnerExactLoss() {
+        String h1 = "USR_MP_H1";
+        String h2 = "USR_MP_H2";
+        List<String> players = List.of(h1, h2, "BOT_M1", "BOT_M2", "BOT_M3", "BOT_M4");
+        fund(h1);
+        fund(h2);
+
+        BigDecimal stake = BigDecimal.valueOf(100);
+        walletService.debit(h1, stake, "GAME_ENTRY_STAKE", "STAKE_MP_" + h1, "MATCH_MP_POOL", "Entry", null);
+        walletService.debit(h2, stake, "GAME_ENTRY_STAKE", "STAKE_MP_" + h2, "MATCH_MP_POOL", "Entry", null);
+        BigDecimal initialTreasury = walletService.getPlatformTreasuryBalance();
+
+        // Gross pot 600, rake 90, net prize 510. Humans paid 200 total -> true net house loss = 510 - 200 = 310!
+        walletService.settleMatch(
+                "MATCH_MP_POOL", "TBL_MP", "POOL_101", stake, h1,
+                java.util.Map.of(h1, 0, h2, 110, "BOT_M1", 105, "BOT_M2", 120, "BOT_M3", 102, "BOT_M4", 115),
+                players
+        );
+
+        assertThat(walletService.getOrCreateWallet(h1).getBalance()).isEqualByComparingTo("1410.00");
+        assertThat(walletService.getOrCreateWallet(h2).getBalance()).isEqualByComparingTo("900.00");
+        assertThat(walletService.getPlatformTreasuryBalance().subtract(initialTreasury)).isEqualByComparingTo("-310.00");
+        assertThat(walletService.hasTransaction("RAKE_MATCH_MP_POOL")).isFalse();
+    }
+
+    @Test
+    @DisplayName("6P Pool (5 Humans + 1 Bot, Human Winner): Treasury debits exact Rs. 10 shortfall (500 paid vs 510 prize)")
+    void testPool6P5Humans1BotHumanWinnerExactLoss() {
+        List<String> humans = List.of("UH_1", "UH_2", "UH_3", "UH_4", "UH_5");
+        List<String> players = List.of("UH_1", "UH_2", "UH_3", "UH_4", "UH_5", "BOT_SOLO");
+        BigDecimal stake = BigDecimal.valueOf(100);
+        for (String h : humans) {
+            fund(h);
+            walletService.debit(h, stake, "GAME_ENTRY_STAKE", "STAKE_5H_" + h, "MATCH_5H_POOL", "Entry", null);
+        }
+        BigDecimal initialTreasury = walletService.getPlatformTreasuryBalance();
+
+        // Gross pot 600, rake 90, net prize 510. Humans paid 500 -> true house shortfall = 10.00 (was 110.00 before fix!)
+        walletService.settleMatch(
+                "MATCH_5H_POOL", "TBL_5H", "POOL_101", stake, "UH_1",
+                java.util.Map.of("UH_1", 0, "UH_2", 105, "UH_3", 110, "UH_4", 108, "UH_5", 102, "BOT_SOLO", 115),
+                players
+        );
+
+        assertThat(walletService.getOrCreateWallet("UH_1").getBalance()).isEqualByComparingTo("1410.00");
+        assertThat(walletService.getPlatformTreasuryBalance().subtract(initialTreasury)).isEqualByComparingTo("-10.00");
+        assertThat(walletService.hasTransaction("RAKE_MATCH_5H_POOL")).isFalse();
+    }
+
+    @Test
     @DisplayName("Segregated Wallets: Deposit, Winnings, and Bonus balances with withdrawal restrictions")
     void testSegregatedWalletBalances() {
         String playerId = "USR_SEGREGATED";

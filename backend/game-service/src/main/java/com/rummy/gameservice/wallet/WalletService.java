@@ -1054,6 +1054,14 @@ public class WalletService {
         boolean isBotWinner = winnerPlayerId.startsWith("BOT_");
         boolean hasBotLosers = botLoserLosses.compareTo(BigDecimal.ZERO) > 0;
 
+        int winnerRejoinsPre = (rejoinCounts != null) ? rejoinCounts.getOrDefault(winnerPlayerId, 0) : 0;
+        BigDecimal winnerTotalPaidPre = isPointsBased
+                ? stakeTier
+                : stakeTier.multiply(BigDecimal.valueOf(1 + winnerRejoinsPre));
+        BigDecimal realHumanPaidIn = isPointsBased
+                ? humanLoserLosses
+                : humanLoserLosses.add(winnerTotalPaidPre);
+
         // REAL RAKE & BOT LOSS SETTLEMENT:
         // Rule: Only real human funds generate real rake or house bot wins!
         // When bots lose against either a human OR another bot, NO phantom money is credited to Treasury.
@@ -1073,9 +1081,9 @@ public class WalletService {
         } else {
             // Human won and bot lost:
             // Rake is NOT credited to Treasury (avoids phantom profit).
-            // Any rake taken from human losers beyond winner prize is real, otherwise zero:
-            if (humanLoserLosses.compareTo(netWinnerPrize) > 0) {
-                realTreasuryRake = humanLoserLosses.subtract(netWinnerPrize).min(platformRake);
+            // Compare netWinnerPrize strictly against real human cash collected (incl. winner's own entry/rejoin in Pool/Deals):
+            if (realHumanPaidIn.compareTo(netWinnerPrize) > 0) {
+                realTreasuryRake = realHumanPaidIn.subtract(netWinnerPrize).min(platformRake);
             } else {
                 realTreasuryRake = BigDecimal.ZERO;
             }
@@ -1083,14 +1091,7 @@ public class WalletService {
 
         // Debit Bot House Loss from Treasury only for the actual net shortfall funded by the house
         if (hasBotLosers && !isBotWinner) {
-            BigDecimal netHouseLoss;
-            if (humanLoserLosses.compareTo(BigDecimal.ZERO) == 0) {
-                // 1v1 match: Human vs Bot! Human won, Bot lost!
-                netHouseLoss = isPointsBased ? netWinnerPrize : netWinnerPrize.subtract(stakeTier);
-            } else {
-                // Multiplayer: House covers whatever human losers didn't cover
-                netHouseLoss = netWinnerPrize.subtract(humanLoserLosses).max(BigDecimal.ZERO);
-            }
+            BigDecimal netHouseLoss = netWinnerPrize.subtract(realHumanPaidIn).max(BigDecimal.ZERO);
 
             if (netHouseLoss.compareTo(BigDecimal.ZERO) > 0) {
                 String botLossKey = "BOT_LOSS_" + gameId;

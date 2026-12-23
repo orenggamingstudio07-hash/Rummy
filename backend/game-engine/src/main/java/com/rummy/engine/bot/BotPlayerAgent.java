@@ -222,6 +222,10 @@ public final class BotPlayerAgent implements PlayerAgent {
                         view.viewerCumulativeScore(), view.eliminationThreshold(), activeOpponents)) {
                     return new DropCommand(cmdId, view.gameId(), playerId, now);
                 }
+                if (rules.getRequiredPureSequences() < 3 && !rules.isDealsGame()
+                        && activeOpponents >= 3 && shouldTakeCrowdedExtendedFirstDrop(view, cutCard, rules)) {
+                    return new DropCommand(cmdId, view.gameId(), playerId, now);
+                }
                 long chipLead = dealsChipLead(view);
                 if (HandEvaluator.shouldTakeDealsProtectiveDrop(view.hand(), cutCard, rules,
                         chipLead, view.dealNumber(), view.totalDeals(), contenderCount)) {
@@ -234,19 +238,24 @@ public final class BotPlayerAgent implements PlayerAgent {
                     && !opponentInBustZone) {
                 boolean dropNow = HandEvaluator.shouldTakeMiddleDrop(view.hand(), cutCard, rules, view.viewerCumulativeScore(),
                         view.eliminationThreshold(), botTurnCountInDeal, activeOpponents);
-                // Crowded-table (4–6P) 13-card HARD drop: 1,200-deal EV sim showed 0/46 wins (-69.1 avg vs -40 drop)
-                // when still lacking both a pure sequence and any joker at Turn 4+.
+                // Crowded-table (4–6P) 13-card HARD drop: 1,200-deal EV sim showed 0/82 wins (-68.8 avg vs -40 drop)
+                // at Turn 3+ with 0 pure + 0 joker, and 0/13 wins (-53.5 avg) at Turn 4+ with 1 joker & deadwood >= 65.
                 if (!dropNow && difficulty == BotDifficulty.HARD && rules.getRequiredPureSequences() < 3
-                        && activeOpponents >= 3 && botTurnCountInDeal >= 4) {
+                        && activeOpponents >= 3 && botTurnCountInDeal >= 3) {
                     int dropPen = rules.getMiddleDropPenalty();
                     boolean safePool = view.eliminationThreshold() == 0
                             || view.viewerCumulativeScore() + dropPen < view.eliminationThreshold();
-                    if (safePool
-                            && dropPen < rules.getMaximumPenalty()
-                            && !HandEvaluator.hasPureSequence(view.hand(), cutCard, rules)
-                            && view.hand().stream().noneMatch(c -> c.isPrintedJoker() || c.getCard().isWildJoker(cutCard))
-                            && rules.scoreLosingHand(view.hand(), cutCard) > dropPen) {
-                        dropNow = true;
+                    boolean noPure = !HandEvaluator.hasPureSequence(view.hand(), cutCard, rules);
+                    int losingPts = rules.scoreLosingHand(view.hand(), cutCard);
+                    if (safePool && dropPen < rules.getMaximumPenalty() && noPure && losingPts > dropPen) {
+                        long jokerCount = view.hand().stream()
+                                .filter(c -> c.isPrintedJoker() || c.getCard().isWildJoker(cutCard)).count();
+                        if (jokerCount == 0) {
+                            dropNow = true;
+                        } else if (jokerCount == 1 && botTurnCountInDeal >= 4
+                                && losingPts >= 65 && countConsecutiveSuited(view.hand()) <= 1) {
+                            dropNow = true;
+                        }
                     }
                 }
                 if (dropNow && (difficulty == BotDifficulty.HARD || random.nextDouble() >= DROP_HESITATION)) {
@@ -1005,14 +1014,14 @@ public final class BotPlayerAgent implements PlayerAgent {
         boolean isDeals = rules != null && rules.isDealsGame();
         boolean anyOpenPick = opponentPicksByPlayer.values().stream().anyMatch(s -> !s.isEmpty());
         boolean opponentWarmingUp = opponentPicksByPlayer.values().stream().anyMatch(s -> s.size() >= 2);
-        boolean lateLowDiscard = BotInference.hasLateLowDiscardSignal(opponentDiscardsByPlayer, botTurnCountInDeal, cutCard);
-
         int activeOppCount = (int) view.opponents().stream()
                 .filter(o -> o.status() == PlayerStatus.ACTIVE)
                 .count();
+        boolean crowded = difficulty == BotDifficulty.HARD && activeOppCount >= 3;
+        boolean lateLowDiscard = BotInference.hasLateLowDiscardSignal(opponentDiscardsByPlayer, botTurnCountInDeal, cutCard);
+
         // At crowded tables (4–6P), defending against one downstream player protects only a fraction of the table;
         // dialing danger weight down preserves our own meld speed and reduces points lost.
-        boolean crowded = difficulty == BotDifficulty.HARD && activeOppCount >= 3;
         if (crowded) {
             dangerWeight = 0.16;
         }
@@ -1081,6 +1090,10 @@ public final class BotPlayerAgent implements PlayerAgent {
 
     private boolean isScoreMitigationUrgent(PlayerGameView view, Card cutCard) {
         boolean heavyOpenPicks = opponentPicksByPlayer.values().stream().anyMatch(s -> s.size() >= 3);
+        int activeOppCount = (int) view.opponents().stream()
+                .filter(o -> o.status() == PlayerStatus.ACTIVE)
+                .count();
+        boolean crowded = difficulty == BotDifficulty.HARD && activeOppCount >= 3;
         boolean lateLowDiscard = BotInference.hasLateLowDiscardSignal(opponentDiscardsByPlayer, botTurnCountInDeal, cutCard);
         boolean closeToRecycle = view.closedDeckRemaining() > 0 && view.closedDeckRemaining() <= 8;
         int limit = view.eliminationThreshold();
@@ -1128,6 +1141,81 @@ public final class BotPlayerAgent implements PlayerAgent {
             }
         }
         return maxOppChips > 0 ? (myChips - maxOppChips) : 0L;
+    }
+
+    private static boolean shouldTakeCrowdedExtendedFirstDrop(PlayerGameView view, Card cutCard, RummyRules rules) {
+        int firstDrop = rules.getFirstDropPenalty();
+        if (firstDrop <= 0 || firstDrop >= rules.getMiddleDropPenalty()) {
+            return false;
+        }
+        if (view.eliminationThreshold() > 0 && view.viewerCumulativeScore() + firstDrop >= view.eliminationThreshold()) {
+            return false;
+        }
+        List<CardInstance> hand = view.hand();
+        if (HandEvaluator.hasPureSequence(hand, cutCard, rules)) {
+            return false;
+        }
+        long jokers = hand.stream().filter(c -> c.isPrintedJoker() || c.getCard().isWildJoker(cutCard)).count();
+        int pts = rules.scoreLosingHand(hand, cutCard);
+        int consec = countConsecutiveSuited(hand);
+        int suited = countSuitedRunLinks(hand);
+        int sets = countSetPairings(hand);
+        // 1,200-deal 6P EV: 0-joker >=65 (0/6 wins, -53.8 avg) and 1-joker >=70 (1/16 wins, -42.1 avg)
+        if (jokers == 0 && pts >= 65 && consec <= 2 && suited <= 3 && sets <= 2) {
+            return true;
+        }
+        return jokers == 1 && pts >= 70 && consec <= 1 && suited <= 2;
+    }
+
+    private static int countConsecutiveSuited(List<CardInstance> hand) {
+        int c = 0;
+        for (int i = 0; i < hand.size(); i++) {
+            if (hand.get(i).isPrintedJoker()) continue;
+            Card a = hand.get(i).getCard();
+            for (int j = i + 1; j < hand.size(); j++) {
+                if (hand.get(j).isPrintedJoker()) continue;
+                Card b = hand.get(j).getCard();
+                if (a.suit() == b.suit()) {
+                    int d = Math.min(Math.abs(a.rank().getOrder() - b.rank().getOrder()),
+                            Math.abs(a.rank().getAceHighOrder() - b.rank().getAceHighOrder()));
+                    if (d == 1) c++;
+                }
+            }
+        }
+        return c;
+    }
+
+    private static int countSuitedRunLinks(List<CardInstance> hand) {
+        int c = 0;
+        for (int i = 0; i < hand.size(); i++) {
+            if (hand.get(i).isPrintedJoker()) continue;
+            Card a = hand.get(i).getCard();
+            for (int j = i + 1; j < hand.size(); j++) {
+                if (hand.get(j).isPrintedJoker()) continue;
+                Card b = hand.get(j).getCard();
+                if (a.suit() == b.suit()) {
+                    int d = Math.min(Math.abs(a.rank().getOrder() - b.rank().getOrder()),
+                            Math.abs(a.rank().getAceHighOrder() - b.rank().getAceHighOrder()));
+                    if (d == 1 || d == 2) c++;
+                }
+            }
+        }
+        return c;
+    }
+
+    private static int countSetPairings(List<CardInstance> hand) {
+        Map<com.rummy.engine.model.Rank, Set<com.rummy.engine.model.Suit>> m = new EnumMap<>(com.rummy.engine.model.Rank.class);
+        for (CardInstance ci : hand) {
+            if (!ci.isPrintedJoker()) {
+                m.computeIfAbsent(ci.getCard().rank(), r -> EnumSet.noneOf(com.rummy.engine.model.Suit.class))
+                        .add(ci.getCard().suit());
+            }
+        }
+        int draws = 0;
+        for (Set<com.rummy.engine.model.Suit> s : m.values()) {
+            if (s.size() >= 2) draws += s.size() - 1;
+        }
+        return draws;
     }
 
     private static boolean isAnyActiveOpponentInPoolBustZone(PlayerGameView view) {

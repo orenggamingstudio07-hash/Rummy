@@ -1596,7 +1596,7 @@ class BotPlayerAgentTest {
     }
 
     @Test
-    @DisplayName("HARD bot takes a Turn-4 middle drop at crowded tables (4-6P) with no pure sequence and no joker")
+    @DisplayName("HARD bot takes a Turn-3 middle drop at crowded tables (4-6P) with no pure sequence and no joker")
     void testCrowdedTableHardBotMiddleDropsAtTurnFour() {
         BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "Pro6P", BotDifficulty.HARD, neverHesitates());
         List<CardInstance> deadHand = List.of(
@@ -1624,10 +1624,42 @@ class BotPlayerAgentTest {
                 false, 0, 0, List.of(), 1, 0L, true, null, false
         );
 
-        // Turns 1–3 keep playing; Turn 4 at a crowded 6P table with 0 pure + 0 joker + >40 pts takes middle drop.
+        // Turns 1–2 keep playing; Turn 3 at a crowded 6P table with 0 pure + 0 joker + >40 pts takes middle drop.
         assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DrawCommand.class);
         assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DrawCommand.class);
-        assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DrawCommand.class);
+        assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DropCommand.class);
+    }
+
+    @Test
+    @DisplayName("HARD bot takes crowded-table Turn-1 drop on bricked 1-joker >=70 pt hand")
+    void testCrowdedTableExtendedFirstDropWithSingleJoker() {
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "Pro6P", BotDifficulty.HARD, neverHesitates());
+        // 1 wild joker (6C), 0 pure sequence, 0 consecutive suited pairs, 70+ deadwood pts
+        List<CardInstance> hand = List.of(
+                card(Suit.CLUBS, Rank.SIX, "6C_WILD"),
+                card(Suit.SPADES, Rank.KING, "ks"), card(Suit.HEARTS, Rank.QUEEN, "qh"),
+                card(Suit.DIAMONDS, Rank.JACK, "jd"), card(Suit.CLUBS, Rank.TEN, "tc"),
+                card(Suit.SPADES, Rank.EIGHT, "8s"), card(Suit.HEARTS, Rank.FIVE, "5h"),
+                card(Suit.DIAMONDS, Rank.THREE, "3d"), card(Suit.CLUBS, Rank.ACE, "ac"),
+                card(Suit.SPADES, Rank.FIVE, "5s"), card(Suit.HEARTS, Rank.TEN, "th"),
+                card(Suit.DIAMONDS, Rank.EIGHT, "8d"), card(Suit.CLUBS, Rank.KING, "kc")
+        );
+        List<PlayerGameView.OpponentView> fiveOpps = List.of(
+                new PlayerGameView.OpponentView("O1", "P1", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O2", "P2", 2, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O3", "P3", 3, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O4", "P4", 4, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O5", "P5", 5, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null)
+        );
+        PlayerGameView drawView = new PlayerGameView(
+                "T1", "G6", "BOT_1", GameStatus.IN_PROGRESS, 1L,
+                hand, fiveOpps, card(Suit.CLUBS, Rank.TWO, "open"), card(Suit.DIAMONDS, Rank.SIX, "cut6"), 40,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "POINTS_13", 1, 0, 0, true, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, false, null, false
+        );
+
         assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DropCommand.class);
     }
 }
