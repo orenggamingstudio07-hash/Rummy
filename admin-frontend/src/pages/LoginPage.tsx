@@ -33,7 +33,7 @@ export const LoginPage: React.FC = () => {
         width: '100vw',
         alignItems: 'center',
         justifyContent: 'center',
-        background: 'radial-gradient(ellipse at 50% 20%, #151d2c 0%, #070a10 70%)',
+        background: 'radial-gradient(ellipse at 50% 20%, #ffffff 0%, #eef2f7 70%)',
       }}
     >
       <div
@@ -43,7 +43,7 @@ export const LoginPage: React.FC = () => {
           border: '1px solid var(--border-subtle)',
           borderRadius: '12px',
           padding: '32px 28px',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.75)',
+          boxShadow: '0 20px 45px -12px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06)',
         }}
       >
         <div style={{ textAlign: 'center', marginBottom: '24px' }}>
@@ -62,7 +62,7 @@ export const LoginPage: React.FC = () => {
           >
             <Shield size={24} color="#000" />
           </div>
-          <h2 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>ROYAL RUMMY</h2>
+          <h2 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>ROYAL RUMMY</h2>
           <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
             Authoritative Provider Admin Console
           </p>
@@ -71,9 +71,9 @@ export const LoginPage: React.FC = () => {
         {error && (
           <div
             style={{
-              background: 'rgba(244, 63, 94, 0.12)',
-              border: '1px solid rgba(244, 63, 94, 0.35)',
-              color: '#fda4af',
+              background: '#fff1f2',
+              border: '1px solid #fecdd3',
+              color: '#be123c',
               padding: '10px 12px',
               borderRadius: '6px',
               marginBottom: '16px',
@@ -106,7 +106,7 @@ export const LoginPage: React.FC = () => {
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '6px',
                   padding: '9px 12px 9px 34px',
-                  color: '#fff',
+                  color: 'var(--text-main)',
                   fontSize: '13px',
                   outline: 'none',
                 }}
@@ -131,7 +131,7 @@ export const LoginPage: React.FC = () => {
                   border: '1px solid var(--border-subtle)',
                   borderRadius: '6px',
                   padding: '9px 12px 9px 34px',
-                  color: '#fff',
+                  color: 'var(--text-main)',
                   fontSize: '13px',
                   outline: 'none',
                 }}

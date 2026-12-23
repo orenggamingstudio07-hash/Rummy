@@ -21,7 +21,7 @@ const ProtectedRoute: React.FC<{ children: React.ReactNode }> = ({ children }) =
   const { isAuthenticated, isLoading } = useAuth();
 
   if (isLoading) {
-    return <div style={{ color: '#fff', padding: '24px' }}>Verifying operator session...</div>;
+    return <div style={{ color: 'var(--text-main)', padding: '24px' }}>Verifying operator session...</div>;
   }
 
   if (!isAuthenticated) {
@@ -48,7 +48,9 @@ export const App: React.FC = () => {
           >
             <Route index element={<MainDashboardPage />} />
             <Route path="variants/points" element={<PointsDashboardPage />} />
-            <Route path="variants/deals" element={<DealsDashboardPage />} />
+            <Route path="variants/deals" element={<DealsDashboardPage key="ALL_DEALS" />} />
+            <Route path="variants/deals-2" element={<DealsDashboardPage key="DEALS_2" fixedDeal="DEALS_2" />} />
+            <Route path="variants/deals-3" element={<DealsDashboardPage key="DEALS_3" fixedDeal="DEALS_3" />} />
             <Route path="variants/pool" element={<PoolDashboardPage key="ALL_POOL" />} />
             <Route path="variants/pool-101" element={<PoolDashboardPage key="POOL_101" fixedPool="POOL_101" />} />
             <Route path="variants/pool-201" element={<PoolDashboardPage key="POOL_201" fixedPool="POOL_201" />} />

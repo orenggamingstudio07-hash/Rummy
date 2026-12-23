@@ -61,7 +61,7 @@ export const PoolDashboardPage: React.FC<PoolDashboardPageProps> = ({ fixedPool 
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span className="badge badge-amber" style={{ fontSize: '12px' }}>{activePool}</span>
-            <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>
+            <h1 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
               {activePool === 'POOL_101'
                 ? 'Pool 101 Rummy Dedicated Dashboard'
                 : activePool === 'POOL_201'

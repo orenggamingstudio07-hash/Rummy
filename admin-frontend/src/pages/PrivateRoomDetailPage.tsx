@@ -142,7 +142,7 @@ export const PrivateRoomDetailPage: React.FC = () => {
         <button className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => navigate('/private-rooms')}>
           <ArrowLeft size={14} /> Back to Private Rooms
         </button>
-        <div style={{ padding: '16px', borderRadius: 8, background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.35)', color: '#fda4af' }}>
+        <div style={{ padding: '16px', borderRadius: 8, background: '#fff1f2', border: '1px solid #fecdd3', color: '#be123c' }}>
           {error || 'Private room not found.'}
         </div>
       </div>
@@ -193,7 +193,7 @@ export const PrivateRoomDetailPage: React.FC = () => {
       </div>
 
       {error && (
-        <div style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.35)', color: '#fda4af', fontSize: 13 }}>
+        <div style={{ padding: '10px 14px', borderRadius: 8, background: '#fff1f2', border: '1px solid #fecdd3', color: '#be123c', fontSize: 13 }}>
           {error}
         </div>
       )}
@@ -237,7 +237,7 @@ export const PrivateRoomDetailPage: React.FC = () => {
           <div><strong>Started:</strong> {fmtDate(room.startedAt)}</div>
           <div><strong>Finished:</strong> {fmtDate(room.finishedAt)}</div>
           <div><strong>Players:</strong> {room.players.length} / {room.maxPlayers}</div>
-          {room.cancelledReason && <div style={{ color: '#fda4af' }}><strong>Cancel Reason:</strong> {room.cancelledReason}</div>}
+          {room.cancelledReason && <div style={{ color: '#be123c' }}><strong>Cancel Reason:</strong> {room.cancelledReason}</div>}
         </div>
         {rejoinSum > 0 && room.status === 'COMPLETED' && (
           <div style={{ padding: '8px 12px', borderRadius: 8, background: 'rgba(6,182,212,0.1)', border: '1px solid rgba(6,182,212,0.3)', fontSize: '12px', color: '#a5f3fc' }}>

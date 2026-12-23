@@ -87,9 +87,13 @@ export const AdminLayout: React.FC = () => {
             <Coins size={16} color="var(--accent-emerald)" />
             <span>Points Rummy</span>
           </NavLink>
-          <NavLink to="/variants/deals" className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}>
+          <NavLink to="/variants/deals-2" className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}>
             <Layers size={16} color="var(--accent-cyan)" />
-            <span>Deals Rummy</span>
+            <span>2 Deals Rummy</span>
+          </NavLink>
+          <NavLink to="/variants/deals-3" className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}>
+            <Layers size={16} color="#0369a1" />
+            <span>3 Deals Rummy</span>
           </NavLink>
           <NavLink to="/variants/pool-101" className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}>
             <Flame size={16} color="var(--accent-amber)" />
@@ -184,7 +188,7 @@ export const AdminLayout: React.FC = () => {
 
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', borderLeft: '1px solid var(--border-subtle)', paddingLeft: '12px' }}>
               <span className="badge badge-amber">{user?.role}</span>
-              <span style={{ fontWeight: 600, color: '#fff', fontSize: '12px' }}>{user?.displayName || user?.username}</span>
+              <span style={{ fontWeight: 600, color: 'var(--text-main)', fontSize: '12px' }}>{user?.displayName || user?.username}</span>
               <button onClick={logout} className="btn" style={{ padding: '4px 8px' }} title="Sign Out">
                 <LogOut size={14} />
               </button>

@@ -47,7 +47,7 @@ export const LiveTablesPage: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span className="live-dot" />
-            <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>
+            <h1 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
               Live Table Spectator Grid
             </h1>
           </div>
@@ -62,13 +62,13 @@ export const LiveTablesPage: React.FC = () => {
             <select
               value={variantFilter}
               onChange={(e) => setVariantFilter(e.target.value)}
-              style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '12px', outline: 'none' }}
+              style={{ background: 'transparent', border: 'none', color: 'var(--text-main)', fontSize: '12px', outline: 'none' }}
             >
-              <option value="ALL" style={{ background: '#121824' }}>All Variants</option>
-              <option value="POINTS" style={{ background: '#121824' }}>Points Rummy</option>
-              <option value="DEALS" style={{ background: '#121824' }}>Deals Rummy</option>
-              <option value="POOL" style={{ background: '#121824' }}>Pool Rummy</option>
-              <option value="21" style={{ background: '#121824' }}>21-Card Rummy</option>
+              <option value="ALL" style={{ background: '#ffffff', color: '#0f172a' }}>All Variants</option>
+              <option value="POINTS" style={{ background: '#ffffff', color: '#0f172a' }}>Points Rummy</option>
+              <option value="DEALS" style={{ background: '#ffffff', color: '#0f172a' }}>Deals Rummy</option>
+              <option value="POOL" style={{ background: '#ffffff', color: '#0f172a' }}>Pool Rummy</option>
+              <option value="21" style={{ background: '#ffffff', color: '#0f172a' }}>21-Card Rummy</option>
             </select>
           </div>
 
@@ -110,7 +110,7 @@ export const LiveTablesPage: React.FC = () => {
               ) : (
                 tables.map((t) => (
                   <tr key={t._id || t.tableId}>
-                    <td className="font-mono" style={{ color: '#fff', fontWeight: 600 }}>{t.tableId}</td>
+                    <td className="font-mono" style={{ color: 'var(--text-main)', fontWeight: 600 }}>{t.tableId}</td>
                     <td className="font-mono" style={{ color: 'var(--text-muted)' }}>{t.gameId}</td>
                     <td>
                       <span className="badge badge-emerald">{t.rulesetId}</span>
@@ -124,7 +124,7 @@ export const LiveTablesPage: React.FC = () => {
                       {t.startedAt ? new Date(t.startedAt).toLocaleTimeString() : 'Just now'}
                     </td>
                     <td>
-                      <span style={{ color: '#fff', fontWeight: 500 }}>
+                      <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>
                         {t.players?.length || 0} players seated
                       </span>
                     </td>

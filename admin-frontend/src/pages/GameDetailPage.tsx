@@ -62,7 +62,7 @@ export const GameDetailPage: React.FC = () => {
   if (loading) {
     return (
       <div style={{ color: 'var(--text-muted)', padding: '36px', textAlign: 'center' }}>
-        <div style={{ fontSize: '15px', color: '#fff', marginBottom: '8px' }}>Loading complete match details...</div>
+        <div style={{ fontSize: '15px', color: 'var(--text-main)', marginBottom: '8px' }}>Loading complete match details...</div>
         <div style={{ fontSize: '12px', color: 'var(--text-dim)' }}>Reconstructing player hands, settlement ledger & wild jokers</div>
       </div>
     );
@@ -76,7 +76,7 @@ export const GameDetailPage: React.FC = () => {
         </button>
         <div className="table-panel" style={{ padding: '32px', textAlign: 'center' }}>
           <ShieldAlert size={36} color="var(--accent-rose)" style={{ marginBottom: '12px' }} />
-          <h2 style={{ fontSize: '16px', color: '#fff', marginBottom: '8px' }}>Error Loading Match</h2>
+          <h2 style={{ fontSize: '16px', color: 'var(--text-main)', marginBottom: '8px' }}>Error Loading Match</h2>
           <p style={{ color: 'var(--text-muted)', fontSize: '13px' }}>{error || 'Match record not found'}</p>
         </div>
       </div>
@@ -114,7 +114,7 @@ export const GameDetailPage: React.FC = () => {
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: '17px', fontWeight: 800, color: '#fff', letterSpacing: '-0.3px', margin: 0 }} className="font-mono">
+              <h1 style={{ fontSize: '17px', fontWeight: 800, color: 'var(--text-main)', letterSpacing: '-0.3px', margin: 0 }} className="font-mono">
                 {summary.gameId}
               </h1>
               <button
@@ -141,7 +141,7 @@ export const GameDetailPage: React.FC = () => {
                   {deals.length} DEALS
                 </span>
               )}
-              <span className="badge badge-gold" style={{ fontSize: '10px', padding: '2px 6px', background: 'rgba(251, 191, 36, 0.15)', color: '#fbbf24' }}>
+              <span className="badge badge-gold" style={{ fontSize: '10px', padding: '2px 6px' }}>
                 {summary.status}
               </span>
             </div>
@@ -180,7 +180,7 @@ export const GameDetailPage: React.FC = () => {
               <span style={{ color: 'var(--text-dim)', fontSize: '11px' }}>None</span>
             )}
             <div>
-              <div style={{ fontSize: '12px', color: '#fff', fontWeight: 600 }}>
+              <div style={{ fontSize: '12px', color: 'var(--text-main)', fontWeight: 600 }}>
                 {activeCutJoker?.rankName} of {activeCutJoker?.suit}
               </div>
               <div style={{ fontSize: '10.5px', color: 'var(--text-muted)', marginTop: '1px' }}>
@@ -227,7 +227,7 @@ export const GameDetailPage: React.FC = () => {
 
           <div className="kpi-card-delta" style={{ color: 'var(--text-muted)', justifyContent: 'space-between', marginTop: '3px', fontSize: '10.5px' }}>
             <span>Platform Rake</span>
-            <strong className="font-mono" style={{ color: '#fff' }}>+₹{(summary.platformRake || 0).toFixed(2)}</strong>
+            <strong className="font-mono" style={{ color: 'var(--text-main)' }}>+₹{(summary.platformRake || 0).toFixed(2)}</strong>
           </div>
         </div>
 
@@ -252,7 +252,7 @@ export const GameDetailPage: React.FC = () => {
 
           <div className="kpi-card-delta" style={{ color: 'var(--text-muted)', justifyContent: 'space-between', marginTop: '3px', fontSize: '10.5px' }}>
             <span>Table ID</span>
-            <strong className="font-mono" style={{ color: '#fff' }}>{summary.tableId}</strong>
+            <strong className="font-mono" style={{ color: 'var(--text-main)' }}>{summary.tableId}</strong>
           </div>
         </div>
 
@@ -288,8 +288,8 @@ export const GameDetailPage: React.FC = () => {
             justifyContent: 'space-between',
             flexWrap: 'wrap',
             gap: '8px',
-            background: 'rgba(0, 0, 0, 0.4)',
-            border: '1px solid rgba(255, 255, 255, 0.08)',
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--border-subtle)',
             borderRadius: '8px',
             padding: '7px 12px',
             marginBottom: '12px',
@@ -297,7 +297,7 @@ export const GameDetailPage: React.FC = () => {
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Layers size={14} color="var(--accent-gold)" />
-            <span style={{ fontSize: '11px', fontWeight: 700, color: '#fff', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
+            <span style={{ fontSize: '11px', fontWeight: 700, color: 'var(--text-main)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
               Match Deals ({deals.length} Rounds Played):
             </span>
             <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
@@ -312,7 +312,7 @@ export const GameDetailPage: React.FC = () => {
               style={{
                 fontSize: '11px',
                 padding: '3px 10px',
-                background: selectedDeal === 'summary' ? undefined : 'rgba(255, 255, 255, 0.05)',
+                background: selectedDeal === 'summary' ? undefined : 'var(--bg-hover)',
                 border: selectedDeal === 'summary' ? undefined : '1px solid var(--border-subtle)',
               }}
             >
@@ -326,7 +326,7 @@ export const GameDetailPage: React.FC = () => {
                 style={{
                   fontSize: '11px',
                   padding: '3px 10px',
-                  background: selectedDeal === idx ? undefined : 'rgba(255, 255, 255, 0.05)',
+                  background: selectedDeal === idx ? undefined : 'var(--bg-hover)',
                   border: selectedDeal === idx ? undefined : '1px solid var(--border-subtle)',
                 }}
               >
@@ -340,7 +340,7 @@ export const GameDetailPage: React.FC = () => {
       {/* 3. PLAYERS DETAILED BREAKDOWN & CARDS UI */}
       <div style={{ marginBottom: '8px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <h2 style={{ fontSize: '14px', fontWeight: 700, color: '#fff', margin: 0 }}>
+          <h2 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
             {activeDeal ? `Deal ${activeDeal.dealNumber} Hand Breakdown & Cards UI` : 'Players Hand Breakdown & Cards UI'}
           </h2>
           <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
@@ -376,15 +376,15 @@ export const GameDetailPage: React.FC = () => {
                   gap: '8px',
                   paddingBottom: '6px',
                   marginBottom: '6px',
-                  borderBottom: '1px solid rgba(255, 255, 255, 0.06)',
+                  borderBottom: '1px solid var(--border-subtle)',
                 }}
               >
                 {/* Left Info: Seat, Name, Bot/Real, Status, ID */}
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   <span
                     style={{
-                      background: isWinner ? 'var(--accent-gold)' : 'rgba(255, 255, 255, 0.1)',
-                      color: isWinner ? '#000' : '#fff',
+                      background: isWinner ? 'var(--accent-gold)' : '#e2e8f0',
+                      color: isWinner ? '#fff' : 'var(--text-main)',
                       padding: '2px 6px',
                       borderRadius: '4px',
                       fontWeight: 800,
@@ -395,7 +395,7 @@ export const GameDetailPage: React.FC = () => {
                     Seat {p.seatIndex}
                   </span>
 
-                  <strong style={{ fontSize: '13.5px', color: '#fff' }}>
+                  <strong style={{ fontSize: '13.5px', color: 'var(--text-main)' }}>
                     {p.displayName}
                   </strong>
 
@@ -498,8 +498,8 @@ export const GameDetailPage: React.FC = () => {
                     <div
                       key={gIdx}
                       style={{
-                        background: 'rgba(0, 0, 0, 0.4)',
-                        border: '1px solid rgba(255, 255, 255, 0.08)',
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--border-subtle)',
                         borderRadius: '6px',
                         padding: '4px 6px',
                         display: 'flex',
@@ -509,7 +509,7 @@ export const GameDetailPage: React.FC = () => {
                     >
                       {/* Tiny Group Header */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                        <span style={{ fontSize: '9.5px', fontWeight: 700, color: '#fff' }}>
+                        <span style={{ fontSize: '9.5px', fontWeight: 700, color: 'var(--text-main)' }}>
                           {group.name}
                         </span>
                         <span
@@ -518,9 +518,9 @@ export const GameDetailPage: React.FC = () => {
                             fontSize: '8px',
                             padding: '1px 4px',
                             lineHeight: 1.1,
-                            background: group.type.includes('Pure') ? 'rgba(16, 185, 129, 0.2)' : 'rgba(255, 255, 255, 0.08)',
-                            color: group.type.includes('Pure') ? '#34d399' : 'var(--text-muted)',
-                            border: group.type.includes('Pure') ? '1px solid rgba(16, 185, 129, 0.35)' : 'none',
+                            background: group.type.includes('Pure') ? '#ecfdf5' : '#e2e8f0',
+                            color: group.type.includes('Pure') ? '#047857' : 'var(--text-muted)',
+                            border: group.type.includes('Pure') ? '1px solid #a7f3d0' : 'none',
                           }}
                         >
                           {group.type}
@@ -610,7 +610,7 @@ export const GameDetailPage: React.FC = () => {
                       <td className="font-mono" style={{ color: 'var(--text-dim)', fontSize: '11px' }}>
                         {tx.idempotencyKey || '—'}
                       </td>
-                      <td className="font-mono" style={{ color: tx.playerId === 'PLATFORM_TREASURY' ? 'var(--accent-gold)' : '#fff' }}>
+                      <td className="font-mono" style={{ color: tx.playerId === 'PLATFORM_TREASURY' ? 'var(--accent-gold)' : 'var(--text-main)' }}>
                         {tx.playerId}
                       </td>
                       <td>

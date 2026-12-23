@@ -405,7 +405,7 @@ export const TournamentDetailPage: React.FC = () => {
                   style={{
                     background: 'var(--bg-input)',
                     border: '1px solid var(--border-highlight)',
-                    color: '#fff',
+                    color: 'var(--text-main)',
                     borderRadius: 6,
                     padding: '4px 8px',
                     fontSize: 12,
@@ -524,8 +524,8 @@ export const TournamentDetailPage: React.FC = () => {
 
                   <div style={{ padding: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: 14 }}>
                     {rd.tables.map((tbl, idx) => (
-                      <div key={tbl.tableId} style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--border-subtle)', borderRadius: 8, overflow: 'hidden' }}>
-                        <div style={{ padding: '8px 12px', background: 'rgba(0,0,0,0.25)', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                      <div key={tbl.tableId} style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', borderRadius: 8, overflow: 'hidden' }}>
+                        <div style={{ padding: '8px 12px', background: '#f1f5f9', borderBottom: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
                           <div>
                             <strong>Table #{idx + 1}</strong>{' '}
                             <code style={{ fontSize: 10, color: 'var(--text-dim)' }}>{tbl.tableId}</code>
@@ -589,7 +589,7 @@ export const TournamentDetailPage: React.FC = () => {
                   </div>
 
                   {((rd.winners && rd.winners.length > 0) || (rd.eligiblePlayers && rd.eligiblePlayers.length > 0)) && (
-                    <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border-subtle)', background: 'rgba(0,0,0,0.18)', display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12 }}>
+                    <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border-subtle)', background: '#f8fafc', display: 'flex', flexWrap: 'wrap', gap: 16, fontSize: 12 }}>
                       {rd.winners && rd.winners.length > 0 && (
                         <div>
                           <strong style={{ color: 'var(--accent-gold)' }}>Table Winners ({rd.winners.length}):</strong>{' '}
@@ -617,13 +617,13 @@ export const TournamentDetailPage: React.FC = () => {
           <div className="table-panel">
             <div className="table-panel-header" style={{ gap: 12 }}>
               <span className="table-panel-title">Registered Player Profiles ({filteredPlayers.length})</span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.05)', padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'var(--bg-input)', padding: '4px 10px', borderRadius: 6, border: '1px solid var(--border-subtle)' }}>
                 <Search size={13} color="var(--text-dim)" />
                 <input
                   placeholder="Search player name or ID…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  style={{ background: 'transparent', border: 'none', outline: 'none', color: '#fff', fontSize: 12, width: 200 }}
+                  style={{ background: 'transparent', border: 'none', outline: 'none', color: 'var(--text-main)', fontSize: 12, width: 200 }}
                 />
               </div>
             </div>
@@ -707,11 +707,11 @@ export const TournamentDetailPage: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, fontSize: 12.5 }}>
                 <div style={{ color: 'var(--text-dim)', fontSize: 11 }}>ID: <code>{selectedPlayer.playerId}</code></div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                  <div style={{ background: 'rgba(255,255,255,0.03)', padding: 8, borderRadius: 6 }}>
+                  <div style={{ background: 'var(--bg-subtle)', padding: 8, borderRadius: 6 }}>
                     <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>CHECK-IN</div>
                     <div style={{ fontWeight: 700 }}>{selectedPlayer.checkedIn ? '✅ Joined' : '❌ Missed'}</div>
                   </div>
-                  <div style={{ background: 'rgba(255,255,255,0.03)', padding: 8, borderRadius: 6 }}>
+                  <div style={{ background: 'var(--bg-subtle)', padding: 8, borderRadius: 6 }}>
                     <div style={{ fontSize: 10, color: 'var(--text-dim)' }}>PRIZE WON</div>
                     <div style={{ fontWeight: 700, color: 'var(--accent-emerald)' }}>₹{selectedPlayer.prizeRs}</div>
                   </div>
@@ -724,7 +724,7 @@ export const TournamentDetailPage: React.FC = () => {
                   </div>
                 ) : (
                   selectedPlayer.roundHistory.map((rh) => (
-                    <div key={rh.roundNumber} style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-subtle)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <div key={rh.roundNumber} style={{ background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', borderRadius: 8, padding: 10, display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <strong>Round {rh.roundNumber}</strong>
                         <span className={`badge ${rh.won ? 'badge-amber' : rh.qualified ? 'badge-emerald' : 'badge-dim'}`}>
@@ -772,7 +772,7 @@ export const TournamentDetailPage: React.FC = () => {
               <tbody>
                 {(tournament.finalRankings || []).map((r: any) => (
                   <tr key={r.rank}>
-                    <td style={{ fontWeight: 800, color: r.rank <= 3 ? 'var(--accent-gold)' : '#fff' }}>#{r.rank}</td>
+                    <td style={{ fontWeight: 800, color: r.rank <= 3 ? 'var(--accent-gold)' : 'var(--text-main)' }}>#{r.rank}</td>
                     <td style={{ fontWeight: 700 }}>{r.displayName || r.playerId}</td>
                     <td><code style={{ fontSize: 11 }}>{r.playerId}</code></td>
                     <td style={{ fontWeight: 700, color: 'var(--accent-emerald)' }}>₹{Number(r.prizeRs || 0).toLocaleString()}</td>

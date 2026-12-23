@@ -47,7 +47,7 @@ export const RulesConfigPage: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Sliders size={18} color="var(--accent-gold)" />
-            <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>
+            <h1 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
               Dynamic Ruleset & Rake Tuning Engine
             </h1>
           </div>
@@ -63,7 +63,7 @@ export const RulesConfigPage: React.FC = () => {
       </div>
 
       {saveStatus && (
-        <div style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.35)', color: '#34d399', padding: '10px 14px', borderRadius: '6px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
+        <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', padding: '10px 14px', borderRadius: '6px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px' }}>
           <CheckCircle size={15} />
           <span>{saveStatus}</span>
         </div>
@@ -76,7 +76,7 @@ export const RulesConfigPage: React.FC = () => {
           {Object.entries(configs).map(([variantKey, cfg]) => (
             <div key={variantKey} className="table-panel" style={{ padding: '16px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '8px' }}>
-                <span style={{ fontSize: '14px', fontWeight: 600, color: '#fff' }}>{cfg.variantName || variantKey}</span>
+                <span style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)' }}>{cfg.variantName || variantKey}</span>
                 <span className="badge badge-emerald">{variantKey}</span>
               </div>
 
@@ -92,7 +92,7 @@ export const RulesConfigPage: React.FC = () => {
                       defaultValue={cfg.rakePercentage ?? 10.0}
                       onBlur={(e) => handleUpdate(variantKey, 'rakePercentage', e.target.value)}
                       className="font-mono"
-                      style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '13px', width: '120px' }}
+                      style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: 'var(--text-main)', fontSize: '13px', width: '120px' }}
                     />
                     <span style={{ alignSelf: 'center', color: 'var(--text-dim)' }}>%</span>
                   </div>
@@ -107,7 +107,7 @@ export const RulesConfigPage: React.FC = () => {
                     defaultValue={cfg.turnTimeoutSeconds ?? 15}
                     onBlur={(e) => handleUpdate(variantKey, 'turnTimeoutSeconds', e.target.value)}
                     className="font-mono"
-                    style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '13px', width: '120px' }}
+                    style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: 'var(--text-main)', fontSize: '13px', width: '120px' }}
                   />
                 </div>
 
@@ -121,7 +121,7 @@ export const RulesConfigPage: React.FC = () => {
                       defaultValue={cfg.firstDropPenalty ?? 20}
                       onBlur={(e) => handleUpdate(variantKey, 'firstDropPenalty', e.target.value)}
                       className="font-mono"
-                      style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '13px', width: '100%' }}
+                      style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: 'var(--text-main)', fontSize: '13px', width: '100%' }}
                     />
                   </div>
                   <div>
@@ -133,7 +133,7 @@ export const RulesConfigPage: React.FC = () => {
                       defaultValue={cfg.middleDropPenalty ?? 40}
                       onBlur={(e) => handleUpdate(variantKey, 'middleDropPenalty', e.target.value)}
                       className="font-mono"
-                      style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '13px', width: '100%' }}
+                      style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: 'var(--text-main)', fontSize: '13px', width: '100%' }}
                     />
                   </div>
                 </div>
@@ -147,7 +147,7 @@ export const RulesConfigPage: React.FC = () => {
                     defaultValue={cfg.wrongDeclarePenalty ?? 80}
                     onBlur={(e) => handleUpdate(variantKey, 'wrongDeclarePenalty', e.target.value)}
                     className="font-mono"
-                    style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: '#fff', fontSize: '13px', width: '120px' }}
+                    style={{ background: 'var(--bg-input)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '6px 10px', color: 'var(--text-main)', fontSize: '13px', width: '120px' }}
                   />
                 </div>
               </div>

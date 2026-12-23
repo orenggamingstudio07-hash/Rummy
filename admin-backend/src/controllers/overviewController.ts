@@ -60,6 +60,8 @@ export async function getOverviewMetrics(req: Request, res: Response): Promise<v
     const variantWagersToday = {
       POINTS_13: 0,
       DEALS_RUMMY: 0,
+      DEALS_2: 0,
+      DEALS_3: 0,
       POOL_101: 0,
       POOL_201: 0,
       RUMMY_21: 0,
@@ -73,8 +75,13 @@ export async function getOverviewMetrics(req: Request, res: Response): Promise<v
       if (type === 'GAME_ENTRY' || type === 'GAME_ENTRY_STAKE' || type === 'DEBIT') {
         totalWagersToday += amt;
         if (desc.includes('POINT')) variantWagersToday.POINTS_13 += amt;
-        else if (desc.includes('DEAL')) variantWagersToday.DEALS_RUMMY += amt;
-        else if (desc.includes('201')) variantWagersToday.POOL_201 += amt;
+        else if (desc.includes('DEALS_3') || desc.includes('3_DEAL') || desc.includes('3 DEAL')) {
+          variantWagersToday.DEALS_RUMMY += amt;
+          variantWagersToday.DEALS_3 += amt;
+        } else if (desc.includes('DEAL')) {
+          variantWagersToday.DEALS_RUMMY += amt;
+          variantWagersToday.DEALS_2 += amt;
+        } else if (desc.includes('201')) variantWagersToday.POOL_201 += amt;
         else if (desc.includes('POOL') || desc.includes('101')) variantWagersToday.POOL_101 += amt;
         else if (desc.includes('21')) variantWagersToday.RUMMY_21 += amt;
       } else if (type === 'GAME_WIN' || type === 'CREDIT') {
@@ -173,6 +180,8 @@ export async function getOverviewMetrics(req: Request, res: Response): Promise<v
     const variantDistribution = {
       POINTS_13: 0,
       DEALS_RUMMY: 0,
+      DEALS_2: 0,
+      DEALS_3: 0,
       POOL_101: 0,
       POOL_201: 0,
       RUMMY_21: 0,
@@ -181,8 +190,13 @@ export async function getOverviewMetrics(req: Request, res: Response): Promise<v
     variantAggToday.forEach((v) => {
       const id = (v._id || '').toUpperCase();
       if (id.includes('POINT')) variantDistribution.POINTS_13 += v.count;
-      else if (id.includes('DEAL')) variantDistribution.DEALS_RUMMY += v.count;
-      else if (id.includes('201')) variantDistribution.POOL_201 += v.count;
+      else if (id.includes('DEALS_3') || id.includes('3_DEAL')) {
+        variantDistribution.DEALS_RUMMY += v.count;
+        variantDistribution.DEALS_3 += v.count;
+      } else if (id.includes('DEAL')) {
+        variantDistribution.DEALS_RUMMY += v.count;
+        variantDistribution.DEALS_2 += v.count;
+      } else if (id.includes('201')) variantDistribution.POOL_201 += v.count;
       else if (id.includes('POOL') || id.includes('101')) variantDistribution.POOL_101 += v.count;
       else if (id.includes('21')) variantDistribution.RUMMY_21 += v.count;
     });
@@ -190,6 +204,8 @@ export async function getOverviewMetrics(req: Request, res: Response): Promise<v
     const variantAllTime = {
       POINTS_13: 0,
       DEALS_RUMMY: 0,
+      DEALS_2: 0,
+      DEALS_3: 0,
       POOL_101: 0,
       POOL_201: 0,
       RUMMY_21: 0,
@@ -198,8 +214,13 @@ export async function getOverviewMetrics(req: Request, res: Response): Promise<v
     variantAggAllTime.forEach((v) => {
       const id = (v._id || '').toUpperCase();
       if (id.includes('POINT')) variantAllTime.POINTS_13 += v.count;
-      else if (id.includes('DEAL')) variantAllTime.DEALS_RUMMY += v.count;
-      else if (id.includes('201')) variantAllTime.POOL_201 += v.count;
+      else if (id.includes('DEALS_3') || id.includes('3_DEAL')) {
+        variantAllTime.DEALS_RUMMY += v.count;
+        variantAllTime.DEALS_3 += v.count;
+      } else if (id.includes('DEAL')) {
+        variantAllTime.DEALS_RUMMY += v.count;
+        variantAllTime.DEALS_2 += v.count;
+      } else if (id.includes('201')) variantAllTime.POOL_201 += v.count;
       else if (id.includes('POOL') || id.includes('101')) variantAllTime.POOL_101 += v.count;
       else if (id.includes('21')) variantAllTime.RUMMY_21 += v.count;
     });

@@ -106,7 +106,7 @@ const SwitchTrack: React.FC<{ enabled: boolean; busy: boolean }> = ({ enabled, b
         background: '#fff',
         transform: enabled ? 'translateX(20px)' : 'translateX(0px)',
         transition: 'transform 0.2s ease',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.45)',
+        boxShadow: '0 1px 3px rgba(15, 23, 42, 0.28)',
       }}
     />
   </span>
@@ -138,19 +138,19 @@ export const SingleFeatureVisibilitySwitch: React.FC<{
           padding: '6px 12px',
           borderRadius: 8,
           cursor: canEdit && !busy ? 'pointer' : 'not-allowed',
-          background: enabled ? 'rgba(16, 185, 129, 0.12)' : 'rgba(244, 63, 94, 0.12)',
-          border: enabled ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(244, 63, 94, 0.35)',
-          color: '#fff',
+          background: enabled ? '#ecfdf5' : '#fff1f2',
+          border: enabled ? '1px solid #a7f3d0' : '1px solid #fecdd3',
+          color: enabled ? '#047857' : '#be123c',
           fontSize: 12,
           fontWeight: 600,
         }}
       >
-        {enabled ? <Eye size={14} color="#34d399" /> : <EyeOff size={14} color="#fb7185" />}
+        {enabled ? <Eye size={14} color="#059669" /> : <EyeOff size={14} color="#e11d48" />}
         <span>User Side: {enabled ? 'Visible' : 'Hidden'}</span>
         <SwitchTrack enabled={enabled} busy={busy} />
       </button>
       {feedback && (
-        <span style={{ fontSize: 11, color: feedback.kind === 'ok' ? '#34d399' : '#fda4af', fontWeight: 600 }}>
+        <span style={{ fontSize: 11, color: feedback.kind === 'ok' ? '#047857' : '#be123c', fontWeight: 600 }}>
           {feedback.text}
         </span>
       )}
@@ -198,7 +198,7 @@ export const LobbyFeatureControlsPanel: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <Eye size={16} color="var(--accent-emerald)" />
-            <span style={{ fontSize: '14px', fontWeight: 700, color: '#fff' }}>
+            <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)' }}>
               User Lobby Feature Visibility
             </span>
           </div>
@@ -238,7 +238,7 @@ export const LobbyFeatureControlsPanel: React.FC = () => {
                 gap: '14px',
                 padding: '14px',
                 borderRadius: '8px',
-                background: 'rgba(255,255,255,0.03)',
+                background: 'var(--bg-subtle)',
                 border: enabled
                   ? '1px solid rgba(16, 185, 129, 0.32)'
                   : '1px solid rgba(244, 63, 94, 0.32)',
@@ -247,7 +247,7 @@ export const LobbyFeatureControlsPanel: React.FC = () => {
               <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                   {item.icon}
-                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#fff' }}>{item.title}</span>
+                  <span style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--text-main)' }}>{item.title}</span>
                   <span className={`badge ${enabled ? 'badge-emerald' : 'badge-rose'}`} style={{ fontSize: '10px' }}>
                     {enabled ? 'ENABLED · VISIBLE' : 'DISABLED · HIDDEN'}
                   </span>

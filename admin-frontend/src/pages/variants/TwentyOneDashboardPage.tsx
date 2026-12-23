@@ -54,7 +54,7 @@ export const TwentyOneDashboardPage: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span className="badge badge-violet" style={{ fontSize: '12px' }}>RUMMY_21</span>
-            <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>
+            <h1 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
               21-Card Rummy Dedicated Dashboard
             </h1>
           </div>

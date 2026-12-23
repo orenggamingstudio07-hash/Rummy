@@ -55,7 +55,7 @@ export const PointsDashboardPage: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <span className="badge badge-emerald" style={{ fontSize: '12px' }}>POINTS_13</span>
-            <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>
+            <h1 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
               Points Rummy Dedicated Dashboard
             </h1>
           </div>

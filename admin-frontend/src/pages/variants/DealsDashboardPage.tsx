@@ -4,9 +4,14 @@ import { Layers, Clock, Zap, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { VariantProfitSection } from '../../components/variant/VariantProfitSection';
 
-export const DealsDashboardPage: React.FC = () => {
+interface DealsDashboardPageProps {
+  fixedDeal?: 'DEALS_2' | 'DEALS_3';
+}
+
+export const DealsDashboardPage: React.FC<DealsDashboardPageProps> = ({ fixedDeal }) => {
   const [data, setData] = useState<any>(null);
-  const [selectedDeal, setSelectedDeal] = useState<'ALL_DEALS' | 'DEALS_2' | 'DEALS_3'>('ALL_DEALS');
+  const [selectedDeal, setSelectedDeal] = useState<'ALL_DEALS' | 'DEALS_2' | 'DEALS_3'>(fixedDeal ?? 'ALL_DEALS');
+  const activeDeal = fixedDeal ?? selectedDeal;
   const [loading, setLoading] = useState(true);
   const [matchType, setMatchType] = useState<'ALL' | 'REAL_VS_REAL' | 'REAL_VS_BOT'>('ALL');
   const [playerCount, setPlayerCount] = useState<'ALL' | '2' | '6'>('ALL');
@@ -18,7 +23,7 @@ export const DealsDashboardPage: React.FC = () => {
       if (playerCount !== 'ALL') params.append('playerCount', playerCount);
       const queryStr = params.toString() ? `?${params.toString()}` : '';
 
-      const res = await api.get(`/variants/${selectedDeal}/metrics${queryStr}`);
+      const res = await api.get(`/variants/${activeDeal}/metrics${queryStr}`);
       if (res.data?.success) {
         setData(res.data);
       }
@@ -33,7 +38,7 @@ export const DealsDashboardPage: React.FC = () => {
     fetchMetrics();
     const interval = setInterval(fetchMetrics, 7000);
     return () => clearInterval(interval);
-  }, [selectedDeal, matchType, playerCount]);
+  }, [activeDeal, matchType, playerCount]);
 
   const metrics = data?.metrics || {};
   const financials = data?.financials || {
@@ -55,42 +60,50 @@ export const DealsDashboardPage: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span className="badge badge-cyan" style={{ fontSize: '12px' }}>{selectedDeal}</span>
-            <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>
-              Deals Rummy Dedicated Dashboard
+            <span className="badge badge-cyan" style={{ fontSize: '12px' }}>{activeDeal}</span>
+            <h1 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
+              {activeDeal === 'DEALS_2'
+                ? '2 Deals Rummy Dedicated Dashboard'
+                : activeDeal === 'DEALS_3'
+                ? '3 Deals Rummy Dedicated Dashboard'
+                : 'Deals Rummy Dedicated Dashboard'}
             </h1>
           </div>
           <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-            {selectedDeal === 'ALL_DEALS'
+            {activeDeal === 'ALL_DEALS'
               ? 'All Deals tournaments (Best of 2 & 3 Deals) profit analytics, P2P rake & chip-swing metrics'
-              : selectedDeal === 'DEALS_2'
+              : activeDeal === 'DEALS_2'
               ? 'Best of 2 Deals (160 Chips per seat) profit analytics, P2P rake & chip-swing metrics'
               : 'Best of 3 Deals (240 Chips per seat) profit analytics, P2P rake & chip-swing metrics'}
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button
-            onClick={() => setSelectedDeal('ALL_DEALS')}
-            className={`btn ${selectedDeal === 'ALL_DEALS' ? 'btn-cyan' : ''}`}
-            style={{ fontSize: '11px', padding: '5px 12px' }}
-          >
-            All Deals
-          </button>
-          <button
-            onClick={() => setSelectedDeal('DEALS_2')}
-            className={`btn ${selectedDeal === 'DEALS_2' ? 'btn-cyan' : ''}`}
-            style={{ fontSize: '11px', padding: '5px 12px' }}
-          >
-            2 Deals (160 Chips)
-          </button>
-          <button
-            onClick={() => setSelectedDeal('DEALS_3')}
-            className={`btn ${selectedDeal === 'DEALS_3' ? 'btn-cyan' : ''}`}
-            style={{ fontSize: '11px', padding: '5px 12px' }}
-          >
-            3 Deals (240 Chips)
-          </button>
+          {!fixedDeal && (
+            <>
+              <button
+                onClick={() => setSelectedDeal('ALL_DEALS')}
+                className={`btn ${selectedDeal === 'ALL_DEALS' ? 'btn-cyan' : ''}`}
+                style={{ fontSize: '11px', padding: '5px 12px' }}
+              >
+                All Deals
+              </button>
+              <button
+                onClick={() => setSelectedDeal('DEALS_2')}
+                className={`btn ${selectedDeal === 'DEALS_2' ? 'btn-cyan' : ''}`}
+                style={{ fontSize: '11px', padding: '5px 12px' }}
+              >
+                2 Deals (160 Chips)
+              </button>
+              <button
+                onClick={() => setSelectedDeal('DEALS_3')}
+                className={`btn ${selectedDeal === 'DEALS_3' ? 'btn-cyan' : ''}`}
+                style={{ fontSize: '11px', padding: '5px 12px' }}
+              >
+                3 Deals (240 Chips)
+              </button>
+            </>
+          )}
           <button onClick={fetchMetrics} className="btn" style={{ fontSize: '11.5px', padding: '5px 10px' }} title="Refresh">
             <RefreshCw size={13} />
           </button>
@@ -108,7 +121,7 @@ export const DealsDashboardPage: React.FC = () => {
         <div className="kpi-card" style={{ borderTop: '2px solid var(--accent-cyan)' }}>
           <div className="kpi-card-header">
             <span className="kpi-card-title">
-              Today's {selectedDeal === 'ALL_DEALS' ? 'Deals' : selectedDeal === 'DEALS_2' ? '2-Deal' : '3-Deal'} Matches
+              Today's {activeDeal === 'ALL_DEALS' ? 'Deals' : activeDeal === 'DEALS_2' ? '2-Deal' : '3-Deal'} Matches
             </span>
             <Layers size={16} color="var(--accent-cyan)" />
           </div>

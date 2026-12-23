@@ -118,7 +118,7 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
 
           <div className="kpi-card-delta" style={{ color: 'var(--text-muted)', justifyContent: 'space-between', marginTop: '6px' }}>
             <span>Combined: P2P Rake + Bot P&L</span>
-            <strong className="font-mono" style={{ color: '#fff' }}>{fin.totalMatchesCount} Matches</strong>
+            <strong className="font-mono" style={{ color: 'var(--text-main)' }}>{fin.totalMatchesCount} Matches</strong>
           </div>
         </div>
 
@@ -221,7 +221,7 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
             justifyContent: 'space-between',
             gap: '12px',
             padding: '12px 16px',
-            background: 'rgba(0, 0, 0, 0.28)',
+            background: 'var(--bg-subtle)',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -230,7 +230,7 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
               Recent Matches & Settlement Feed ({matches.length})
             </span>
             {hasActiveFilter && (
-              <span className="badge badge-gold" style={{ fontSize: '10px', background: 'rgba(251, 191, 36, 0.2)', color: '#fbbf24' }}>
+              <span className="badge badge-gold" style={{ fontSize: '10px' }}>
                 Filtered View
               </span>
             )}
@@ -246,9 +246,10 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
                 style={{
                   fontSize: '11px',
                   padding: '4px 10px',
-                  background: matchType === 'ALL' ? 'var(--bg-hover)' : 'transparent',
-                  color: matchType === 'ALL' ? '#fff' : 'var(--text-dim)',
-                  border: 'none',
+                  background: matchType === 'ALL' ? '#ffffff' : 'transparent',
+                  color: matchType === 'ALL' ? 'var(--text-main)' : 'var(--text-dim)',
+                  border: matchType === 'ALL' ? '1px solid var(--border-highlight)' : '1px solid transparent',
+                  boxShadow: matchType === 'ALL' ? '0 1px 2px rgba(15, 23, 42, 0.08)' : 'none',
                 }}
               >
                 All ({fin.totalMatchesCount})
@@ -259,9 +260,9 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
                 style={{
                   fontSize: '11px',
                   padding: '4px 10px',
-                  background: matchType === 'REAL_VS_REAL' ? 'rgba(16, 185, 129, 0.22)' : 'transparent',
-                  color: matchType === 'REAL_VS_REAL' ? '#34d399' : 'var(--text-dim)',
-                  border: matchType === 'REAL_VS_REAL' ? '1px solid rgba(16, 185, 129, 0.4)' : '1px solid transparent',
+                  background: matchType === 'REAL_VS_REAL' ? '#ecfdf5' : 'transparent',
+                  color: matchType === 'REAL_VS_REAL' ? '#047857' : 'var(--text-dim)',
+                  border: matchType === 'REAL_VS_REAL' ? '1px solid #a7f3d0' : '1px solid transparent',
                   fontWeight: matchType === 'REAL_VS_REAL' ? 600 : 400,
                 }}
               >
@@ -274,9 +275,9 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
                 style={{
                   fontSize: '11px',
                   padding: '4px 10px',
-                  background: matchType === 'REAL_VS_BOT' ? 'rgba(6, 182, 212, 0.22)' : 'transparent',
-                  color: matchType === 'REAL_VS_BOT' ? '#38bdf8' : 'var(--text-dim)',
-                  border: matchType === 'REAL_VS_BOT' ? '1px solid rgba(6, 182, 212, 0.4)' : '1px solid transparent',
+                  background: matchType === 'REAL_VS_BOT' ? '#e0f2fe' : 'transparent',
+                  color: matchType === 'REAL_VS_BOT' ? '#0369a1' : 'var(--text-dim)',
+                  border: matchType === 'REAL_VS_BOT' ? '1px solid #bae6fd' : '1px solid transparent',
                   fontWeight: matchType === 'REAL_VS_BOT' ? 600 : 400,
                 }}
               >
@@ -293,9 +294,10 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
                 style={{
                   fontSize: '11px',
                   padding: '4px 10px',
-                  background: playerCount === 'ALL' ? 'var(--bg-hover)' : 'transparent',
-                  color: playerCount === 'ALL' ? '#fff' : 'var(--text-dim)',
-                  border: 'none',
+                  background: playerCount === 'ALL' ? '#ffffff' : 'transparent',
+                  color: playerCount === 'ALL' ? 'var(--text-main)' : 'var(--text-dim)',
+                  border: playerCount === 'ALL' ? '1px solid var(--border-highlight)' : '1px solid transparent',
+                  boxShadow: playerCount === 'ALL' ? '0 1px 2px rgba(15, 23, 42, 0.08)' : 'none',
                 }}
               >
                 All Tables
@@ -306,9 +308,9 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
                 style={{
                   fontSize: '11px',
                   padding: '4px 10px',
-                  background: playerCount === '2' ? 'rgba(245, 158, 11, 0.22)' : 'transparent',
-                  color: playerCount === '2' ? '#fbbf24' : 'var(--text-dim)',
-                  border: playerCount === '2' ? '1px solid rgba(245, 158, 11, 0.4)' : '1px solid transparent',
+                  background: playerCount === '2' ? '#fffbeb' : 'transparent',
+                  color: playerCount === '2' ? '#b45309' : 'var(--text-dim)',
+                  border: playerCount === '2' ? '1px solid #fde68a' : '1px solid transparent',
                   fontWeight: playerCount === '2' ? 600 : 400,
                 }}
               >
@@ -320,9 +322,9 @@ export const VariantProfitSection: React.FC<VariantProfitSectionProps> = ({
                 style={{
                   fontSize: '11px',
                   padding: '4px 10px',
-                  background: playerCount === '6' ? 'rgba(139, 92, 246, 0.22)' : 'transparent',
-                  color: playerCount === '6' ? '#a78bfa' : 'var(--text-dim)',
-                  border: playerCount === '6' ? '1px solid rgba(139, 92, 246, 0.4)' : '1px solid transparent',
+                  background: playerCount === '6' ? '#f5f3ff' : 'transparent',
+                  color: playerCount === '6' ? '#6d28d9' : 'var(--text-dim)',
+                  border: playerCount === '6' ? '1px solid #ddd6fe' : '1px solid transparent',
                   fontWeight: playerCount === '6' ? 600 : 400,
                 }}
               >

@@ -188,7 +188,7 @@ export const PrivateRoomsPage: React.FC = () => {
 
       {/* Notifications */}
       {error && (
-        <div style={{ padding: '10px 14px', borderRadius: 8, background: 'rgba(244,63,94,0.12)', border: '1px solid rgba(244,63,94,0.35)', color: '#fda4af', fontSize: 13 }}>
+        <div style={{ padding: '10px 14px', borderRadius: 8, background: '#fff1f2', border: '1px solid #fecdd3', color: '#be123c', fontSize: 13 }}>
           {error}
         </div>
       )}
@@ -237,7 +237,7 @@ export const PrivateRoomsPage: React.FC = () => {
                 style={{
                   padding: '10px 12px',
                   borderRadius: '8px',
-                  background: 'rgba(255,255,255,0.03)',
+                  background: 'var(--bg-subtle)',
                   border: '1px solid var(--border)',
                   display: 'flex',
                   flexDirection: 'column',

@@ -75,7 +75,7 @@ export const HandReplayPage: React.FC = () => {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <History size={18} color="var(--accent-gold)" />
-            <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>
+            <h1 style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
               Hand Dispute & Chronological Replay Engine
             </h1>
           </div>
@@ -99,7 +99,7 @@ export const HandReplayPage: React.FC = () => {
                 border: '1px solid var(--border-subtle)',
                 borderRadius: '6px',
                 padding: '6px 12px 6px 32px',
-                color: '#fff',
+                color: 'var(--text-main)',
                 fontSize: '12px',
                 outline: 'none',
                 width: '260px',
@@ -113,7 +113,7 @@ export const HandReplayPage: React.FC = () => {
       </div>
 
       {error && (
-        <div style={{ background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.35)', color: '#fda4af', padding: '12px 14px', borderRadius: '6px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div style={{ background: '#fff1f2', border: '1px solid #fecdd3', color: '#be123c', padding: '12px 14px', borderRadius: '6px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
           <AlertCircle size={16} />
           <span>{error}</span>
         </div>
@@ -128,7 +128,7 @@ export const HandReplayPage: React.FC = () => {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '14px', fontSize: '12px' }}>
               <div>
                 <span style={{ color: 'var(--text-dim)', textTransform: 'uppercase', fontSize: '10.5px' }}>Game ID</span>
-                <div className="font-mono" style={{ color: '#fff', fontWeight: 600 }}>{game?.gameId || gameIdInput}</div>
+                <div className="font-mono" style={{ color: 'var(--text-main)', fontWeight: 600 }}>{game?.gameId || gameIdInput}</div>
               </div>
               <div>
                 <span style={{ color: 'var(--text-dim)', textTransform: 'uppercase', fontSize: '10.5px' }}>Variant</span>
@@ -143,7 +143,7 @@ export const HandReplayPage: React.FC = () => {
               </div>
               <div>
                 <span style={{ color: 'var(--text-dim)', textTransform: 'uppercase', fontSize: '10.5px' }}>Duration</span>
-                <div className="font-mono" style={{ color: '#fff' }}>
+                <div className="font-mono" style={{ color: 'var(--text-main)' }}>
                   <Clock size={13} style={{ display: 'inline', marginRight: '4px' }} />
                   {game?.durationSeconds || 0} seconds
                 </div>
@@ -171,7 +171,7 @@ export const HandReplayPage: React.FC = () => {
                     <span>{isPlaying ? 'Pause' : 'Play Timeline'}</span>
                   </button>
                   <span style={{ color: 'var(--text-muted)', fontSize: '12px' }}>
-                    Step <strong style={{ color: '#fff' }}>{stepIndex + 1}</strong> of <strong style={{ color: '#fff' }}>{events.length}</strong>
+                    Step <strong style={{ color: 'var(--text-main)' }}>{stepIndex + 1}</strong> of <strong style={{ color: 'var(--text-main)' }}>{events.length}</strong>
                   </span>
                 </div>
 
@@ -197,17 +197,17 @@ export const HandReplayPage: React.FC = () => {
 
               {/* Current Step Event Payload Details */}
               {currentEvent && (
-                <div style={{ marginTop: '12px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '10px 14px' }}>
+                <div style={{ marginTop: '12px', background: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', borderRadius: '6px', padding: '10px 14px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px', fontSize: '11.5px' }}>
                     <span style={{ color: 'var(--text-dim)' }}>
-                      Seq #{currentEvent.sequence} · Actor: <strong style={{ color: '#fff' }}>{currentEvent.playerId || 'SYSTEM'}</strong>
+                      Seq #{currentEvent.sequence} · Actor: <strong style={{ color: 'var(--text-main)' }}>{currentEvent.playerId || 'SYSTEM'}</strong>
                     </span>
                     <span className="font-mono" style={{ color: 'var(--text-dim)' }}>
                       {new Date(currentEvent.timestamp).toLocaleTimeString()}
                     </span>
                   </div>
                   {currentEvent.payloadJson && (
-                    <pre className="font-mono" style={{ fontSize: '11px', color: '#cbd5e1', overflowX: 'auto', background: 'transparent', padding: '4px 0' }}>
+                    <pre className="font-mono" style={{ fontSize: '11px', color: 'var(--text-muted)', overflowX: 'auto', background: 'transparent', padding: '4px 0' }}>
                       {currentEvent.payloadJson}
                     </pre>
                   )}
@@ -240,7 +240,7 @@ export const HandReplayPage: React.FC = () => {
                       onClick={() => setStepIndex(idx)}
                       style={{ cursor: 'pointer', background: idx === stepIndex ? 'rgba(251, 191, 36, 0.08)' : undefined }}
                     >
-                      <td className="font-mono" style={{ color: idx === stepIndex ? 'var(--accent-gold)' : '#fff', fontWeight: 600 }}>
+                      <td className="font-mono" style={{ color: idx === stepIndex ? 'var(--accent-gold)' : 'var(--text-main)', fontWeight: 600 }}>
                         #{ev.sequence}
                       </td>
                       <td>

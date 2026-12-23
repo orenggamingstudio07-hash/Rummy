@@ -773,7 +773,7 @@ export const TournamentManagementPage: React.FC<{ variant?: TournamentVariant }>
                       </div>
                       <div style={{ maxHeight: 160, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 4 }}>
                         {selectedTournament.registrations?.map((r: any, i: number) => (
-                          <div key={r.playerId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 8px', background: 'rgba(255,255,255,0.03)', borderRadius: 6 }}>
+                          <div key={r.playerId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 8px', background: 'var(--bg-subtle)', borderRadius: 6 }}>
                             <span style={{ color: 'var(--text-dim)' }}>#{i + 1}</span>
                             <span style={{ fontWeight: 600 }}>{r.displayName || r.playerId}</span>
                             <span style={{ color: 'var(--text-dim)', fontSize: 10 }}>{r.refunded ? '↩ Refunded' : '✓ Registered'}</span>
@@ -790,7 +790,7 @@ export const TournamentManagementPage: React.FC<{ variant?: TournamentVariant }>
                         🏆 Final Rankings
                       </div>
                       {selectedTournament.finalRankings?.slice(0, 12).map((r) => (
-                        <div key={r.rank} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 8px', background: r.rank <= 3 ? 'rgba(212,175,55,0.1)' : 'rgba(255,255,255,0.03)', borderRadius: 6, marginBottom: 3 }}>
+                        <div key={r.rank} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, padding: '4px 8px', background: r.rank <= 3 ? '#fef9c3' : 'var(--bg-subtle)', borderRadius: 6, marginBottom: 3 }}>
                           <span style={{ color: 'var(--accent-gold)', fontWeight: 700 }}>#{r.rank}</span>
                           <span style={{ fontWeight: 600 }}>{r.displayName || r.playerId}</span>
                           <span style={{ color: 'var(--accent-emerald)', fontWeight: 600 }}>₹{r.prizeRs.toFixed(0)}</span>
@@ -810,7 +810,7 @@ export const TournamentManagementPage: React.FC<{ variant?: TournamentVariant }>
 
 // ── Helper Sub-component ──────────────────────────────────────────────────
 const StatBox: React.FC<{ label: string; value: React.ReactNode; colSpan?: number }> = ({ label, value, colSpan }) => (
-  <div style={{ gridColumn: colSpan === 2 ? 'span 2' : undefined, background: 'rgba(255,255,255,0.03)', borderRadius: 8, padding: '8px 10px', border: '1px solid var(--border-subtle)' }}>
+  <div style={{ gridColumn: colSpan === 2 ? 'span 2' : undefined, background: 'var(--bg-subtle)', borderRadius: 8, padding: '8px 10px', border: '1px solid var(--border-subtle)' }}>
     <div style={{ fontSize: 10, color: 'var(--text-dim)', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: 3 }}>{label}</div>
     <div style={{ fontWeight: 700, fontSize: 13 }}>{value}</div>
   </div>
