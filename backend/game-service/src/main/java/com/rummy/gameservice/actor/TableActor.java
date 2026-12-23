@@ -1149,7 +1149,11 @@ public final class TableActor {
         refreshBotsOnlyWindDown();
 
         PlayerGameView botViewForThink = botViewFor(activePlayerId);
-        long thinkMillis = bot.getThinkTimeMillis(botViewForThink, rules, state.getPlayers().size());
+        long thinkMillis = botsOnlyWindDown
+                ? (hasSpectatingHumanSession()
+                        ? ThreadLocalRandom.current().nextLong(1600, 2500)
+                        : ThreadLocalRandom.current().nextLong(500, 800))
+                : bot.getThinkTimeMillis(botViewForThink, rules, state.getPlayers().size());
         log.info("[TableActor:{}] Bot {} thinking for {}ms before acting ({})", tableId, activePlayerId, thinkMillis, turn.getPhase());
 
         if (botTurnFuture != null && !botTurnFuture.isDone()) {
@@ -1184,11 +1188,16 @@ public final class TableActor {
                                     "[TableActor:{}] Bots-only wind-down: weakest bot {} drops after {} turns (threshold {})",
                                     tableId, activePlayerId, turnsSinceLastBotDrop, turnsUntilNextBotDrop
                             );
+                            int nonEliminatedContenders = (int) state.getPlayers().stream()
+                                    .filter(p -> p.getStatus() != PlayerStatus.ELIMINATED)
+                                    .count();
+                            boolean forceDropForRule = rules != null && !rules.isManualDropAllowed(nonEliminatedContenders);
                             processCommand(new DropCommand(
                                     UUID.randomUUID().toString(),
                                     state.getGameId(),
                                     activePlayerId,
-                                    Instant.now()
+                                    Instant.now(),
+                                    forceDropForRule
                             ), "BOT_WINDDOWN_DROP");
 
                             if (state.getStatus() == GameStatus.IN_PROGRESS && countActiveBots() > 1) {
@@ -1266,16 +1275,16 @@ public final class TableActor {
     }
 
     private void armNextBotDropThreshold() {
-        int rounds = hasSpectatingHumanSession()
-                ? ThreadLocalRandom.current().nextInt(1, 3) // 1-2 rounds when a human is spectating
-                : 1;
-        int activeBots = (int) Math.max(1, countActiveBots());
+        // Sweet spot: when a dropped human is watching, pace weakest-bot drops every 2–4 turns so play
+        // looks completely natural (~35–55s for 5 bots instead of 2–3+ min). When nobody is watching, drop in 1 turn.
         turnsSinceLastBotDrop = 0;
         lastWindDownTurnCounted = -1;
-        turnsUntilNextBotDrop = rounds * activeBots;
+        turnsUntilNextBotDrop = hasSpectatingHumanSession()
+                ? ThreadLocalRandom.current().nextInt(2, 5)
+                : 1;
         log.info(
-                "[TableActor:{}] Next bot drop armed: {} rounds × {} bots = {} turns",
-                tableId, rounds, activeBots, turnsUntilNextBotDrop
+                "[TableActor:{}] Next bot drop armed: {} turn(s) ({} active bots)",
+                tableId, turnsUntilNextBotDrop, countActiveBots()
         );
     }
 

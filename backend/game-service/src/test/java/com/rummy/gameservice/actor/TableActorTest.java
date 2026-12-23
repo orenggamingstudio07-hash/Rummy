@@ -374,6 +374,34 @@ class TableActorTest {
     }
 
     @Test
+    @DisplayName("6P Points (1 Human + 5 Bots): after human drops, bots-only wind-down arms fast 1-2 turn drops")
+    void botsOnlyWindDownArmsFastDropThresholdInSixPlayerMatch() {
+        Deck deck = Deck.createStandard13CardDeck();
+        GameState ptsState = new GameState("G_WD6", "T_WD6", "POINTS_13", "1.0.0", List.of(), deck);
+        TableActor actor = new TableActor("T_WD6", ptsState, new PointsRummyRules(), new GameEngine(() -> 0L, 0),
+                objectMapper, scheduler);
+
+        Instant now = Instant.now();
+        actor.processCommand(new JoinCommand("j0", "G_WD6", "H1", "Human", 0, false, now), "j0");
+        for (int i = 1; i <= 5; i++) {
+            String bid = "BOT_" + i;
+            actor.registerBot(bid, "Bot " + i, com.rummy.engine.bot.BotDifficulty.HARD);
+            actor.processCommand(new JoinCommand("j" + i, "G_WD6", bid, "Bot " + i, i, true, now), "j" + i);
+            actor.processCommand(new ReadyCommand("r" + i, "G_WD6", bid, now), "r" + i);
+        }
+        actor.processCommand(new ReadyCommand("r0", "G_WD6", "H1", now), "r0");
+        actor.processCommand(new StartGameCommand("s", "G_WD6", "H1", now), "s");
+
+        TurnTestSupport.dropOnTurn(actor, "d1", "H1");
+        TableSnapshot snap = actor.captureSnapshot().orElseThrow();
+        assertThat(snap.windDown()).isNotNull();
+        assertThat(snap.windDown().active()).isTrue();
+        assertThat(snap.windDown().turnsUntilNextDrop()).isBetween(1, 4);
+
+        actor.destroy();
+    }
+
+    @Test
     @DisplayName("Points: dropped human clicking Start does not terminate when another human is still active")
     void startAfterDropWaitsWhenActiveHumanRemains() {
         Deck deck = Deck.createStandard13CardDeck();
