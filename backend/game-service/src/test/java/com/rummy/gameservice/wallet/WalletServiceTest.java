@@ -407,6 +407,101 @@ class WalletServiceTest {
     }
 
     @Test
+    @DisplayName("6P Points Rummy (1 Real First Drop + 5 Bots, Bot Winner): Treasury gets exact Rs. 20 real cash (no phantom bot profit)")
+    void testPoints6P1HumanFirstDrop5BotsNoPhantomProfit() {
+        String human = "USR_H1";
+        List<String> players = List.of(human, "BOT_1", "BOT_2", "BOT_3", "BOT_4", "BOT_5");
+        fund(human);
+
+        BigDecimal stakeTier = BigDecimal.valueOf(80);
+        walletService.debit(human, stakeTier, "GAME_ENTRY_STAKE", "STAKE_6P1_" + human, "MATCH_6P_DROP", "Entry", null);
+        BigDecimal initialTreasury = walletService.getPlatformTreasuryBalance();
+
+        // Human takes first drop (20 pts = Rs. 20 loss, Rs. 60 refund). 4 losing bots lose virtual Rs. 200.
+        GameSettlementResult result = walletService.settleMatch(
+                "MATCH_6P_DROP", "TBL_6P", "POINTS_13", stakeTier, "BOT_1",
+                java.util.Map.of(human, 20, "BOT_1", 0, "BOT_2", 40, "BOT_3", 50, "BOT_4", 50, "BOT_5", 60),
+                players
+        );
+
+        assertThat(result).isNotNull();
+        // Human refunded Rs. 60 -> final balance 1000 - 80 + 60 = 980
+        assertThat(walletService.getOrCreateWallet(human).getBalance()).isEqualByComparingTo("980.00");
+        // Treasury delta MUST be exactly Rs. 20.00 (Rs. 3.00 rake + Rs. 17.00 bot win), NOT Rs. 220.00!
+        assertThat(walletService.getPlatformTreasuryBalance().subtract(initialTreasury)).isEqualByComparingTo("20.00");
+        List<WalletTransactionDocument> txs = walletService.getTransactions(WalletService.PLATFORM_TREASURY);
+        BigDecimal rake = txs.stream().filter(t -> "RAKE_MATCH_6P_DROP".equals(t.getIdempotencyKey()))
+                .map(WalletTransactionDocument::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal botWin = txs.stream().filter(t -> "BOT_WIN_MATCH_6P_DROP".equals(t.getIdempotencyKey()))
+                .map(WalletTransactionDocument::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertThat(rake).isEqualByComparingTo("3.00");
+        assertThat(botWin).isEqualByComparingTo("17.00");
+    }
+
+    @Test
+    @DisplayName("6P Points Rummy (2 Humans + 4 Bots, Bot Winner): Treasury gets exact sum of real human losses only")
+    void testPoints6P2Humans4BotsBotWinnerRealCashOnly() {
+        String h1 = "USR_H2A";
+        String h2 = "USR_H2B";
+        List<String> players = List.of(h1, h2, "BOT_A", "BOT_B", "BOT_C", "BOT_D");
+        fund(h1);
+        fund(h2);
+
+        BigDecimal stakeTier = BigDecimal.valueOf(80);
+        walletService.debit(h1, stakeTier, "GAME_ENTRY_STAKE", "STAKE_6P2_" + h1, "MATCH_6P_2H", "Entry", null);
+        walletService.debit(h2, stakeTier, "GAME_ENTRY_STAKE", "STAKE_6P2_" + h2, "MATCH_6P_2H", "Entry", null);
+        BigDecimal initialTreasury = walletService.getPlatformTreasuryBalance();
+
+        // Real losses: 20 + 50 = Rs. 70. Virtual bot losses: 40 + 50 + 60 = Rs. 150.
+        walletService.settleMatch(
+                "MATCH_6P_2H", "TBL_6P2", "POINTS_13", stakeTier, "BOT_A",
+                java.util.Map.of(h1, 20, h2, 50, "BOT_A", 0, "BOT_B", 40, "BOT_C", 50, "BOT_D", 60),
+                players
+        );
+
+        assertThat(walletService.getOrCreateWallet(h1).getBalance()).isEqualByComparingTo("980.00");
+        assertThat(walletService.getOrCreateWallet(h2).getBalance()).isEqualByComparingTo("950.00");
+        assertThat(walletService.getPlatformTreasuryBalance().subtract(initialTreasury)).isEqualByComparingTo("70.00");
+    }
+
+    @Test
+    @DisplayName("6P Pool Rummy (1 Human + 5 Bots, Bot Winner): Treasury gets exact Rs. 100 entry fee only")
+    void testPool6P1Human5BotsBotWinnerNoPhantomProfit() {
+        String human = "USR_HP6";
+        List<String> players = List.of(human, "BOT_P1", "BOT_P2", "BOT_P3", "BOT_P4", "BOT_P5");
+        fund(human);
+
+        BigDecimal stakeTier = BigDecimal.valueOf(100);
+        walletService.debit(human, stakeTier, "GAME_ENTRY_STAKE", "STAKE_P6_" + human, "MATCH_POOL_6P", "Entry", null);
+        BigDecimal initialTreasury = walletService.getPlatformTreasuryBalance();
+
+        walletService.settleMatch(
+                "MATCH_POOL_6P", "TBL_P6", "POOL_101", stakeTier, "BOT_P1",
+                java.util.Map.of(human, 105, "BOT_P1", 0, "BOT_P2", 110, "BOT_P3", 120, "BOT_P4", 115, "BOT_P5", 102),
+                players
+        );
+
+        assertThat(walletService.getPlatformTreasuryBalance().subtract(initialTreasury)).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    @DisplayName("All-bot match credits zero phantom rake and zero bot house win to Treasury")
+    void testAllBotsZeroTreasuryProfit() {
+        List<String> players = List.of("BOT_Z1", "BOT_Z2", "BOT_Z3", "BOT_Z4", "BOT_Z5", "BOT_Z6");
+        BigDecimal initialTreasury = walletService.getPlatformTreasuryBalance();
+
+        walletService.settleMatch(
+                "MATCH_ALL_BOTS", "TBL_Z", "POINTS_13", BigDecimal.valueOf(80), "BOT_Z1",
+                java.util.Map.of("BOT_Z1", 0, "BOT_Z2", 40, "BOT_Z3", 60, "BOT_Z4", 80, "BOT_Z5", 80, "BOT_Z6", 50),
+                players
+        );
+
+        assertThat(walletService.getPlatformTreasuryBalance()).isEqualByComparingTo(initialTreasury);
+        assertThat(walletService.hasTransaction("RAKE_MATCH_ALL_BOTS")).isFalse();
+        assertThat(walletService.hasTransaction("BOT_WIN_MATCH_ALL_BOTS")).isFalse();
+    }
+
+    @Test
     @DisplayName("Segregated Wallets: Deposit, Winnings, and Bonus balances with withdrawal restrictions")
     void testSegregatedWalletBalances() {
         String playerId = "USR_SEGREGATED";

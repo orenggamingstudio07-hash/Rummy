@@ -1594,4 +1594,40 @@ class BotPlayerAgentTest {
         assertThat(cmd).isInstanceOf(DiscardCommand.class);
         assertThat(((DiscardCommand) cmd).cardInstanceId()).isNotIn("2C", "3C", "4C", "4S", "5S", "6S", "8H", "8D", "8C");
     }
+
+    @Test
+    @DisplayName("HARD bot takes a Turn-4 middle drop at crowded tables (4-6P) with no pure sequence and no joker")
+    void testCrowdedTableHardBotMiddleDropsAtTurnFour() {
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "Pro6P", BotDifficulty.HARD, neverHesitates());
+        List<CardInstance> deadHand = List.of(
+                card(Suit.SPADES, Rank.KING, "ks"), card(Suit.HEARTS, Rank.QUEEN, "qh"),
+                card(Suit.DIAMONDS, Rank.JACK, "jd"), card(Suit.CLUBS, Rank.TEN, "tc"),
+                card(Suit.SPADES, Rank.NINE, "9s"), card(Suit.HEARTS, Rank.EIGHT, "8h"),
+                card(Suit.DIAMONDS, Rank.SEVEN, "7d"), card(Suit.CLUBS, Rank.FIVE, "5c"),
+                card(Suit.SPADES, Rank.FOUR, "4s"), card(Suit.HEARTS, Rank.THREE, "3h"),
+                card(Suit.DIAMONDS, Rank.TWO, "2d"), card(Suit.CLUBS, Rank.KING, "kc"),
+                card(Suit.SPADES, Rank.JACK, "js")
+        );
+        List<PlayerGameView.OpponentView> fiveOpps = List.of(
+                new PlayerGameView.OpponentView("O1", "P1", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O2", "P2", 2, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O3", "P3", 3, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O4", "P4", 4, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O5", "P5", 5, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null)
+        );
+        PlayerGameView drawView = new PlayerGameView(
+                "T1", "G6", "BOT_1", GameStatus.IN_PROGRESS, 10L,
+                deadHand, fiveOpps, card(Suit.CLUBS, Rank.TWO, "open"), card(Suit.CLUBS, Rank.SIX, "cut6"), 40,
+                "BOT_1", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "POINTS_13", 1, 0, 0, true, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, null, false
+        );
+
+        // Turns 1–3 keep playing; Turn 4 at a crowded 6P table with 0 pure + 0 joker + >40 pts takes middle drop.
+        assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DrawCommand.class);
+        assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DrawCommand.class);
+        assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DrawCommand.class);
+        assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DropCommand.class);
+    }
 }

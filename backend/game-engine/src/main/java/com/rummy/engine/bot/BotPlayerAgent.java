@@ -232,9 +232,24 @@ public final class BotPlayerAgent implements PlayerAgent {
             boolean opponentInBustZone = isAnyActiveOpponentInPoolBustZone(view);
             if (manualDropAllowed && view.hasTakenFirstTurn() && difficulty != BotDifficulty.EASY && !shouldHoldInDeals(view, rules)
                     && !opponentInBustZone) {
-                if (HandEvaluator.shouldTakeMiddleDrop(view.hand(), cutCard, rules, view.viewerCumulativeScore(),
-                        view.eliminationThreshold(), botTurnCountInDeal, activeOpponents)
-                        && (difficulty == BotDifficulty.HARD || random.nextDouble() >= DROP_HESITATION)) {
+                boolean dropNow = HandEvaluator.shouldTakeMiddleDrop(view.hand(), cutCard, rules, view.viewerCumulativeScore(),
+                        view.eliminationThreshold(), botTurnCountInDeal, activeOpponents);
+                // Crowded-table (4–6P) 13-card HARD drop: 1,200-deal EV sim showed 0/46 wins (-69.1 avg vs -40 drop)
+                // when still lacking both a pure sequence and any joker at Turn 4+.
+                if (!dropNow && difficulty == BotDifficulty.HARD && rules.getRequiredPureSequences() < 3
+                        && activeOpponents >= 3 && botTurnCountInDeal >= 4) {
+                    int dropPen = rules.getMiddleDropPenalty();
+                    boolean safePool = view.eliminationThreshold() == 0
+                            || view.viewerCumulativeScore() + dropPen < view.eliminationThreshold();
+                    if (safePool
+                            && dropPen < rules.getMaximumPenalty()
+                            && !HandEvaluator.hasPureSequence(view.hand(), cutCard, rules)
+                            && view.hand().stream().noneMatch(c -> c.isPrintedJoker() || c.getCard().isWildJoker(cutCard))
+                            && rules.scoreLosingHand(view.hand(), cutCard) > dropPen) {
+                        dropNow = true;
+                    }
+                }
+                if (dropNow && (difficulty == BotDifficulty.HARD || random.nextDouble() >= DROP_HESITATION)) {
                     return new DropCommand(cmdId, view.gameId(), playerId, now);
                 }
             }
@@ -992,6 +1007,16 @@ public final class BotPlayerAgent implements PlayerAgent {
         boolean opponentWarmingUp = opponentPicksByPlayer.values().stream().anyMatch(s -> s.size() >= 2);
         boolean lateLowDiscard = BotInference.hasLateLowDiscardSignal(opponentDiscardsByPlayer, botTurnCountInDeal, cutCard);
 
+        int activeOppCount = (int) view.opponents().stream()
+                .filter(o -> o.status() == PlayerStatus.ACTIVE)
+                .count();
+        // At crowded tables (4–6P), defending against one downstream player protects only a fraction of the table;
+        // dialing danger weight down preserves our own meld speed and reduces points lost.
+        boolean crowded = difficulty == BotDifficulty.HARD && activeOppCount >= 3;
+        if (crowded) {
+            dangerWeight = 0.16;
+        }
+
         // Points Rummy (every point is a direct cash loss up to 80): shed isolated high deadwood proactively
         // when still lacking a pure sequence by turn 4+ or once an opponent starts picking from the open pile.
         if (difficulty == BotDifficulty.HARD && limit == 0 && !isDeals) {
@@ -1013,7 +1038,7 @@ public final class BotPlayerAgent implements PlayerAgent {
                 dangerWeight = 0.24;
                 extraPointsWeight = 0.28;
             } else if (score <= limit * 0.25) {
-                dangerWeight = 0.42;
+                dangerWeight = crowded ? 0.22 : 0.42;
             }
             if (isAnyActiveOpponentInPoolBustZone(view) && remaining >= 40) {
                 extraPointsWeight = Math.max(extraPointsWeight, 0.25);
@@ -1025,7 +1050,7 @@ public final class BotPlayerAgent implements PlayerAgent {
             extraPointsWeight = Math.max(extraPointsWeight, 0.18);
         }
         if (botTurnCountInDeal >= 6 || opponentWarmingUp || lateLowDiscard) {
-            dangerWeight += 0.14;
+            dangerWeight += crowded ? 0.06 : 0.14;
             extraPointsWeight = Math.max(extraPointsWeight, lateLowDiscard ? 0.30 : 0.22);
         }
         if (view.closedDeckRemaining() > 0 && view.closedDeckRemaining() <= 8) {

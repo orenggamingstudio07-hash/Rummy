@@ -1055,15 +1055,21 @@ public class WalletService {
         boolean hasBotLosers = botLoserLosses.compareTo(BigDecimal.ZERO) > 0;
 
         // REAL RAKE & BOT LOSS SETTLEMENT:
-        // Rule: Only real human funds generate real rake!
-        // When bots lose against humans, NO phantom rake is credited to Treasury.
+        // Rule: Only real human funds generate real rake or house bot wins!
+        // When bots lose against either a human OR another bot, NO phantom money is credited to Treasury.
         BigDecimal realTreasuryRake = BigDecimal.ZERO;
+        BigDecimal realBotHouseWin = BigDecimal.ZERO;
         if (!hasBotLosers) {
-            // Pure P2P match between humans: 100% of rake is real revenue
+            // Pure P2P match between humans (or 1v1 human vs bot where bot wins): 100% of funds are real
             realTreasuryRake = platformRake;
+            if (isBotWinner) {
+                realBotHouseWin = netWinnerPrize;
+            }
         } else if (isBotWinner) {
-            // Bot won against humans: Rake is genuine from human losses
-            realTreasuryRake = platformRake;
+            // Bot won in a match with bot losers: only real human losses enter Treasury (virtual bot losses excluded)
+            BigDecimal realCollected = humanLoserLosses.max(BigDecimal.ZERO);
+            realTreasuryRake = realCollected.multiply(DEFAULT_RAKE_RATE).setScale(2, java.math.RoundingMode.HALF_UP);
+            realBotHouseWin = realCollected.subtract(realTreasuryRake).setScale(2, java.math.RoundingMode.HALF_UP);
         } else {
             // Human won and bot lost:
             // Rake is NOT credited to Treasury (avoids phantom profit).
@@ -1188,15 +1194,15 @@ public class WalletService {
                         winnerPlayerId, winnerCreditAmount, gameId, e.getMessage());
                 failedPayouts.add(winKey);
             }
-        } else {
-            // Bot win goes to house treasury
+        } else if (realBotHouseWin.compareTo(BigDecimal.ZERO) > 0) {
+            // Bot win goes to house treasury (strictly real human funds — never virtual bot losses)
             String botWinKey = "BOT_WIN_" + gameId;
             try {
-                credit(PLATFORM_TREASURY, winnerCreditAmount, "BOT_HOUSE_WIN", botWinKey, gameId,
+                credit(PLATFORM_TREASURY, realBotHouseWin, "BOT_HOUSE_WIN", botWinKey, gameId,
                         "House Bot win payout for " + gameId,
-                        Map.of("gameId", gameId, "botId", winnerPlayerId, "amount", winnerCreditAmount));
+                        Map.of("gameId", gameId, "botId", winnerPlayerId, "amount", realBotHouseWin, "variant", rId));
                 if (botBudgetService != null) {
-                    botBudgetService.recordBotWin(winnerCreditAmount);
+                    botBudgetService.recordBotWin(realBotHouseWin);
                 }
             } catch (Exception e) {
                 log.error("[Wallet] Failed to credit house bot win for gameId={}: {}", gameId, e.getMessage());
