@@ -91,9 +91,13 @@ export const AdminLayout: React.FC = () => {
             <Layers size={16} color="var(--accent-cyan)" />
             <span>Deals Rummy</span>
           </NavLink>
-          <NavLink to="/variants/pool" className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}>
+          <NavLink to="/variants/pool-101" className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}>
             <Flame size={16} color="var(--accent-amber)" />
-            <span>Pool Rummy</span>
+            <span>Pool 101 Rummy</span>
+          </NavLink>
+          <NavLink to="/variants/pool-201" className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}>
+            <Flame size={16} color="var(--accent-gold)" />
+            <span>Pool 201 Rummy</span>
           </NavLink>
           <NavLink to="/variants/21-card" className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}>
             <Sparkles size={16} color="var(--accent-violet)" />

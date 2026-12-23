@@ -49,7 +49,9 @@ export const App: React.FC = () => {
             <Route index element={<MainDashboardPage />} />
             <Route path="variants/points" element={<PointsDashboardPage />} />
             <Route path="variants/deals" element={<DealsDashboardPage />} />
-            <Route path="variants/pool" element={<PoolDashboardPage />} />
+            <Route path="variants/pool" element={<PoolDashboardPage key="ALL_POOL" />} />
+            <Route path="variants/pool-101" element={<PoolDashboardPage key="POOL_101" fixedPool="POOL_101" />} />
+            <Route path="variants/pool-201" element={<PoolDashboardPage key="POOL_201" fixedPool="POOL_201" />} />
             <Route path="variants/21-card" element={<TwentyOneDashboardPage />} />
             <Route path="tables" element={<LiveTablesPage />} />
             <Route path="games/:gameId" element={<GameDetailPage />} />

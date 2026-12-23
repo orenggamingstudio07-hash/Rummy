@@ -4,9 +4,14 @@ import { Flame, Clock, UserMinus, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { VariantProfitSection } from '../../components/variant/VariantProfitSection';
 
-export const PoolDashboardPage: React.FC = () => {
+interface PoolDashboardPageProps {
+  fixedPool?: 'POOL_101' | 'POOL_201';
+}
+
+export const PoolDashboardPage: React.FC<PoolDashboardPageProps> = ({ fixedPool }) => {
   const [data, setData] = useState<any>(null);
-  const [selectedPool, setSelectedPool] = useState<'ALL_POOL' | 'POOL_101' | 'POOL_201'>('ALL_POOL');
+  const [selectedPool, setSelectedPool] = useState<'ALL_POOL' | 'POOL_101' | 'POOL_201'>(fixedPool ?? 'ALL_POOL');
+  const activePool = fixedPool ?? selectedPool;
   const [loading, setLoading] = useState(true);
   const [matchType, setMatchType] = useState<'ALL' | 'REAL_VS_REAL' | 'REAL_VS_BOT'>('ALL');
   const [playerCount, setPlayerCount] = useState<'ALL' | '2' | '6'>('ALL');
@@ -18,7 +23,7 @@ export const PoolDashboardPage: React.FC = () => {
       if (playerCount !== 'ALL') params.append('playerCount', playerCount);
       const queryStr = params.toString() ? `?${params.toString()}` : '';
 
-      const res = await api.get(`/variants/${selectedPool}/metrics${queryStr}`);
+      const res = await api.get(`/variants/${activePool}/metrics${queryStr}`);
       if (res.data?.success) {
         setData(res.data);
       }
@@ -33,7 +38,7 @@ export const PoolDashboardPage: React.FC = () => {
     fetchMetrics();
     const interval = setInterval(fetchMetrics, 7000);
     return () => clearInterval(interval);
-  }, [selectedPool, matchType, playerCount]);
+  }, [activePool, matchType, playerCount]);
 
   const metrics = data?.metrics || {};
   const financials = data?.financials || {
@@ -55,42 +60,50 @@ export const PoolDashboardPage: React.FC = () => {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '18px' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span className="badge badge-amber" style={{ fontSize: '12px' }}>{selectedPool}</span>
+            <span className="badge badge-amber" style={{ fontSize: '12px' }}>{activePool}</span>
             <h1 style={{ fontSize: '18px', fontWeight: 700, color: '#fff' }}>
-              Pool Rummy Dedicated Dashboard
+              {activePool === 'POOL_101'
+                ? 'Pool 101 Rummy Dedicated Dashboard'
+                : activePool === 'POOL_201'
+                ? 'Pool 201 Rummy Dedicated Dashboard'
+                : 'Pool Rummy Dedicated Dashboard'}
             </h1>
           </div>
           <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-            {selectedPool === 'ALL_POOL'
+            {activePool === 'ALL_POOL'
               ? 'Elimination Rummy (All 101 & 201 Pool) profit analytics, P2P rake & cumulative score curves'
-              : selectedPool === 'POOL_101'
+              : activePool === 'POOL_101'
               ? '101 Pool Elimination Rummy profit analytics, P2P rake & cumulative score curves'
               : '201 Pool Elimination Rummy profit analytics, P2P rake & cumulative score curves'}
           </p>
         </div>
 
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-          <button
-            onClick={() => setSelectedPool('ALL_POOL')}
-            className={`btn ${selectedPool === 'ALL_POOL' ? 'btn-gold' : ''}`}
-            style={{ fontSize: '11px', padding: '5px 12px' }}
-          >
-            All Pool
-          </button>
-          <button
-            onClick={() => setSelectedPool('POOL_101')}
-            className={`btn ${selectedPool === 'POOL_101' ? 'btn-gold' : ''}`}
-            style={{ fontSize: '11px', padding: '5px 12px' }}
-          >
-            101 Pool
-          </button>
-          <button
-            onClick={() => setSelectedPool('POOL_201')}
-            className={`btn ${selectedPool === 'POOL_201' ? 'btn-gold' : ''}`}
-            style={{ fontSize: '11px', padding: '5px 12px' }}
-          >
-            201 Pool
-          </button>
+          {!fixedPool && (
+            <>
+              <button
+                onClick={() => setSelectedPool('ALL_POOL')}
+                className={`btn ${selectedPool === 'ALL_POOL' ? 'btn-gold' : ''}`}
+                style={{ fontSize: '11px', padding: '5px 12px' }}
+              >
+                All Pool
+              </button>
+              <button
+                onClick={() => setSelectedPool('POOL_101')}
+                className={`btn ${selectedPool === 'POOL_101' ? 'btn-gold' : ''}`}
+                style={{ fontSize: '11px', padding: '5px 12px' }}
+              >
+                101 Pool
+              </button>
+              <button
+                onClick={() => setSelectedPool('POOL_201')}
+                className={`btn ${selectedPool === 'POOL_201' ? 'btn-gold' : ''}`}
+                style={{ fontSize: '11px', padding: '5px 12px' }}
+              >
+                201 Pool
+              </button>
+            </>
+          )}
           <button onClick={fetchMetrics} className="btn" style={{ fontSize: '11.5px', padding: '5px 10px' }} title="Refresh">
             <RefreshCw size={13} />
           </button>
@@ -108,7 +121,7 @@ export const PoolDashboardPage: React.FC = () => {
         <div className="kpi-card" style={{ borderTop: '2px solid var(--accent-amber)' }}>
           <div className="kpi-card-header">
             <span className="kpi-card-title">
-              Today's {selectedPool === 'ALL_POOL' ? 'Pool' : selectedPool === 'POOL_101' ? '101 Pool' : '201 Pool'} Matches
+              Today's {activePool === 'ALL_POOL' ? 'Pool' : activePool === 'POOL_101' ? '101 Pool' : '201 Pool'} Matches
             </span>
             <Flame size={16} color="var(--accent-amber)" />
           </div>

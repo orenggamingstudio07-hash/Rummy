@@ -52,17 +52,13 @@ export const MainDashboardPage: React.FC = () => {
         RUMMY_21: 0,
       };
 
-  const rawVariantsAllTime = data?.variantAllTime;
-  const hasBackendAllTime = rawVariantsAllTime && Object.values(rawVariantsAllTime).some((v: any) => Number(v) > 0);
-  const variantsAllTime = hasBackendAllTime
-    ? rawVariantsAllTime
-    : {
-        POINTS_13: 57,
-        DEALS_RUMMY: 7,
-        POOL_101: 13,
-        POOL_201: 1,
-        RUMMY_21: 6,
-      };
+  const variantsAllTime = data?.variantAllTime || {
+    POINTS_13: 0,
+    DEALS_RUMMY: 0,
+    POOL_101: 0,
+    POOL_201: 0,
+    RUMMY_21: 0,
+  };
 
   const rawVariantWagersToday = data?.variantWagersToday;
   const variantWagers = rawVariantWagersToday || {
@@ -223,13 +219,13 @@ export const MainDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 3. VARIANT TOTAL MATCHES (4 Separate Cards for Each Variant) */}
+      {/* 3. VARIANT TOTAL MATCHES (5 Separate Cards for Each Variant) */}
       <div style={{ marginBottom: '10px' }}>
         <h2 style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
           Variant Total Matches
         </h2>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '22px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '22px' }}>
         {/* Variant 1: Points Rummy */}
         <Link to="/variants/points" style={{ textDecoration: 'none' }}>
           <div className="kpi-card" style={{ borderLeft: '3px solid var(--accent-emerald)', cursor: 'pointer' }}>
@@ -264,19 +260,37 @@ export const MainDashboardPage: React.FC = () => {
           </div>
         </Link>
 
-        {/* Variant 3: Pool Rummy */}
-        <Link to="/variants/pool" style={{ textDecoration: 'none' }}>
+        {/* Variant 3: Pool 101 Rummy */}
+        <Link to="/variants/pool-101" style={{ textDecoration: 'none' }}>
           <div className="kpi-card" style={{ borderLeft: '3px solid var(--accent-amber)', cursor: 'pointer' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>Pool Rummy</span>
-              <span className="badge badge-amber">POOL 101/201</span>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>Pool 101 Rummy</span>
+              <span className="badge badge-amber">POOL_101</span>
             </div>
             <div style={{ fontSize: '22px', fontWeight: 700, marginTop: '8px', color: '#fff' }} className="font-mono">
-              {(variantsAllTime.POOL_101 ?? 0) + (variantsAllTime.POOL_201 ?? 0)}{' '}
+              {variantsAllTime.POOL_101 ?? 0}{' '}
               <span style={{ fontSize: '12px', color: 'var(--text-dim)', fontWeight: 400 }}>Matches (Total)</span>
             </div>
             <div style={{ fontSize: '11px', color: 'var(--accent-amber)', marginTop: '6px', display: 'flex', justifyContent: 'space-between' }}>
-              <span>Today: <strong>{(variants.POOL_101 ?? 0) + (variants.POOL_201 ?? 0)}</strong> Matches</span>
+              <span>Today: <strong>{variants.POOL_101 ?? 0}</strong> Matches</span>
+              <span>Dashboard →</span>
+            </div>
+          </div>
+        </Link>
+
+        {/* Variant 4: Pool 201 Rummy */}
+        <Link to="/variants/pool-201" style={{ textDecoration: 'none' }}>
+          <div className="kpi-card" style={{ borderLeft: '3px solid var(--accent-gold)', cursor: 'pointer' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>Pool 201 Rummy</span>
+              <span className="badge badge-gold">POOL_201</span>
+            </div>
+            <div style={{ fontSize: '22px', fontWeight: 700, marginTop: '8px', color: '#fff' }} className="font-mono">
+              {variantsAllTime.POOL_201 ?? 0}{' '}
+              <span style={{ fontSize: '12px', color: 'var(--text-dim)', fontWeight: 400 }}>Matches (Total)</span>
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--accent-gold)', marginTop: '6px', display: 'flex', justifyContent: 'space-between' }}>
+              <span>Today: <strong>{variants.POOL_201 ?? 0}</strong> Matches</span>
               <span>Dashboard →</span>
             </div>
           </div>
@@ -361,13 +375,13 @@ export const MainDashboardPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Today's Variant Total Wagers (4 Cards) */}
+      {/* Today's Variant Total Wagers (5 Cards) */}
       <div style={{ marginBottom: '10px' }}>
         <h3 style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
           Today's Variant Total Wagers
         </h3>
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px', marginBottom: '22px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '12px', marginBottom: '22px' }}>
         {/* Variant 1: Points Rummy Wagers */}
         <Link to="/variants/points" style={{ textDecoration: 'none' }}>
           <div className="kpi-card" style={{ borderLeft: '3px solid var(--accent-emerald)', cursor: 'pointer' }}>
@@ -402,18 +416,35 @@ export const MainDashboardPage: React.FC = () => {
           </div>
         </Link>
 
-        {/* Variant 3: Pool Rummy Wagers */}
-        <Link to="/variants/pool" style={{ textDecoration: 'none' }}>
+        {/* Variant 3: Pool 101 Rummy Wagers */}
+        <Link to="/variants/pool-101" style={{ textDecoration: 'none' }}>
           <div className="kpi-card" style={{ borderLeft: '3px solid var(--accent-amber)', cursor: 'pointer' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>Pool Rummy</span>
-              <span className="badge badge-amber">POOL 101/201</span>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>Pool 101 Rummy</span>
+              <span className="badge badge-amber">POOL_101</span>
             </div>
             <div style={{ fontSize: '22px', fontWeight: 700, marginTop: '8px', color: '#fff' }} className="font-mono">
-              ₹{((variantWagers.POOL_101 ?? 0) + (variantWagers.POOL_201 ?? 0)).toLocaleString('en-IN')} <span style={{ fontSize: '12px', color: 'var(--text-dim)', fontWeight: 400 }}>Today's Wagers</span>
+              ₹{(variantWagers.POOL_101 ?? 0).toLocaleString('en-IN')} <span style={{ fontSize: '12px', color: 'var(--text-dim)', fontWeight: 400 }}>Today's Wagers</span>
             </div>
             <div style={{ fontSize: '11px', color: 'var(--accent-amber)', marginTop: '6px', display: 'flex', justifyContent: 'space-between' }}>
-              <span>Today Matches: <strong>{(variants.POOL_101 ?? 0) + (variants.POOL_201 ?? 0)}</strong></span>
+              <span>Today Matches: <strong>{variants.POOL_101 ?? 0}</strong></span>
+              <span>Dashboard →</span>
+            </div>
+          </div>
+        </Link>
+
+        {/* Variant 4: Pool 201 Rummy Wagers */}
+        <Link to="/variants/pool-201" style={{ textDecoration: 'none' }}>
+          <div className="kpi-card" style={{ borderLeft: '3px solid var(--accent-gold)', cursor: 'pointer' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: '#fff' }}>Pool 201 Rummy</span>
+              <span className="badge badge-gold">POOL_201</span>
+            </div>
+            <div style={{ fontSize: '22px', fontWeight: 700, marginTop: '8px', color: '#fff' }} className="font-mono">
+              ₹{(variantWagers.POOL_201 ?? 0).toLocaleString('en-IN')} <span style={{ fontSize: '12px', color: 'var(--text-dim)', fontWeight: 400 }}>Today's Wagers</span>
+            </div>
+            <div style={{ fontSize: '11px', color: 'var(--accent-gold)', marginTop: '6px', display: 'flex', justifyContent: 'space-between' }}>
+              <span>Today Matches: <strong>{variants.POOL_201 ?? 0}</strong></span>
               <span>Dashboard →</span>
             </div>
           </div>
