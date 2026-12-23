@@ -1728,4 +1728,39 @@ class BotPlayerAgentTest {
                 "2C", "3C", "4C", "2S", "3S", "4S", "2D", "3D", "4D",
                 "9H", "9C", "9D", "JS", "JH", "JC", "TS", "TH", "TD");
     }
+
+    @Test
+    @DisplayName("21-Card HARD bot takes Turn-1 drop at crowded 6P table with 0 pure sequences and 0 jokers")
+    void testTwentyOneCardCrowdedTurn1FirstDrop() {
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_21", "Pro21", BotDifficulty.HARD, neverHesitates());
+        List<CardInstance> hand21 = List.of(
+                card(Suit.SPADES, Rank.TWO, "s2"), card(Suit.SPADES, Rank.FIVE, "s5"), card(Suit.SPADES, Rank.EIGHT, "s8"),
+                card(Suit.SPADES, Rank.JACK, "sJ"), card(Suit.SPADES, Rank.KING, "sK"),
+                card(Suit.HEARTS, Rank.THREE, "h3"), card(Suit.HEARTS, Rank.SIX, "h6"), card(Suit.HEARTS, Rank.NINE, "h9"),
+                card(Suit.HEARTS, Rank.QUEEN, "hQ"), card(Suit.HEARTS, Rank.KING, "hK"),
+                card(Suit.DIAMONDS, Rank.TWO, "d2"), card(Suit.DIAMONDS, Rank.FIVE, "d5"), card(Suit.DIAMONDS, Rank.EIGHT, "d8"),
+                card(Suit.DIAMONDS, Rank.JACK, "dJ"), card(Suit.DIAMONDS, Rank.KING, "dK"),
+                card(Suit.CLUBS, Rank.THREE, "c3"), card(Suit.CLUBS, Rank.SIX, "c6"), card(Suit.CLUBS, Rank.NINE, "c9"),
+                card(Suit.CLUBS, Rank.QUEEN, "cQ"), card(Suit.CLUBS, Rank.KING, "cK"),
+                card(Suit.SPADES, Rank.FOUR, "s4")
+        );
+        List<PlayerGameView.OpponentView> fiveOpps = List.of(
+                new PlayerGameView.OpponentView("O1", "P1", 1, PlayerStatus.ACTIVE, 21, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O2", "P2", 2, PlayerStatus.ACTIVE, 21, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O3", "P3", 3, PlayerStatus.ACTIVE, 21, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O4", "P4", 4, PlayerStatus.ACTIVE, 21, 0, 0, false, false, List.of(), 0L, null),
+                new PlayerGameView.OpponentView("O5", "P5", 5, PlayerStatus.ACTIVE, 21, 0, 0, false, false, List.of(), 0L, null)
+        );
+        PlayerGameView drawView = new PlayerGameView(
+                "T21", "G21", "BOT_21", GameStatus.IN_PROGRESS, 1L,
+                hand21, fiveOpps, card(Suit.CLUBS, Rank.TWO, "open"), card(Suit.CLUBS, Rank.SEVEN, "cut7"), 80,
+                "BOT_21", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "RUMMY_21", 1, 0, 0, true, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, false, null, false
+        );
+
+        assertThat(bot.decideAction(drawView, new com.rummy.engine.rules.TwentyOneCardRummyRules()))
+                .isInstanceOf(DropCommand.class);
+    }
 }

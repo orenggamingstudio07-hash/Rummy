@@ -222,6 +222,12 @@ public final class BotPlayerAgent implements PlayerAgent {
                         view.viewerCumulativeScore(), view.eliminationThreshold(), activeOpponents)) {
                     return new DropCommand(cmdId, view.gameId(), playerId, now);
                 }
+                // Crowded-table (4–6P) 21-Card Turn-1 drop: 0 pure sequences and 0 jokers lost 3/3 (-119.7 avg vs -30 drop).
+                if (rules.getRequiredPureSequences() >= 3 && activeOpponents >= 3
+                        && HandEvaluator.countPureSequences(view.hand(), cutCard) == 0
+                        && view.hand().stream().noneMatch(c -> c.isPrintedJoker() || c.getCard().isWildJoker(cutCard))) {
+                    return new DropCommand(cmdId, view.gameId(), playerId, now);
+                }
                 if (rules.getRequiredPureSequences() < 3 && !rules.isDealsGame()
                         && activeOpponents >= 3 && shouldTakeCrowdedExtendedFirstDrop(view, cutCard, rules)) {
                     return new DropCommand(cmdId, view.gameId(), playerId, now);
