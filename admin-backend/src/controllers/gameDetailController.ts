@@ -304,7 +304,44 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
 
     // 3. Process Players and Ledger
     const rawPlayers: any[] = gDoc.players || [];
-    const winnerId = gDoc.winnerPlayerId || '';
+    const lastDealStoredWinnerId = gDoc.winnerPlayerId || '';
+    const rulesetUpper = String(gDoc.rulesetId || 'POINTS_13').toUpperCase();
+    const isDealsGame = rulesetUpper.includes('DEALS');
+    const isPoolGame = rulesetUpper.includes('POOL');
+    const eliminationLimit = isPoolGame ? (rulesetUpper.includes('201') ? 201 : 101) : 0;
+
+    // Transactions mapping (parsed BEFORE deal/winner resolution so true settlement winner is known)
+    const txByPlayer = new Map<string, { win: number; refund: number; entry: number; loss: number }>();
+    let treasuryRake = 0;
+    let treasuryBotWin = 0;
+    let treasuryBotLoss = 0;
+    let settledHumanWinnerId = '';
+    let settledBotWinnerId = '';
+
+    for (const t of txs) {
+      const amt = parseFloat(String(t.amount || 0)) || 0;
+      if (t.transactionType === 'PLATFORM_RAKE') {
+        treasuryRake += amt;
+      } else if (t.transactionType === 'BOT_HOUSE_WIN') {
+        treasuryBotWin += amt;
+        const meta: any = (t as any).metadata || {};
+        if (meta.botId && !settledBotWinnerId) {
+          settledBotWinnerId = String(meta.botId);
+        }
+      } else if (t.transactionType === 'BOT_HOUSE_LOSS') {
+        treasuryBotLoss += amt;
+      } else if (t.transactionType === 'GAME_WIN' && t.playerId && !settledHumanWinnerId) {
+        settledHumanWinnerId = String(t.playerId);
+      }
+
+      if (!t.playerId) continue;
+      const cur = txByPlayer.get(t.playerId) || { win: 0, refund: 0, entry: 0, loss: 0 };
+      if (t.transactionType === 'GAME_WIN') cur.win += amt;
+      else if (t.transactionType === 'GAME_REFUND') cur.refund += amt;
+      else if (t.transactionType === 'GAME_ENTRY' || t.transactionType === 'GAME_ENTRY_STAKE' || t.transactionType === 'REJOIN_FEE') cur.entry += amt;
+      else if (t.transactionType === 'BOT_HOUSE_LOSS') cur.loss += amt;
+      txByPlayer.set(t.playerId, cur);
+    }
 
     // Multi-Deal Extraction (For Deals Rummy & Pool Rummy)
     const dealStartIndices: number[] = [];
@@ -313,6 +350,21 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
         dealStartIndices.push(idx);
       }
     });
+
+    const parsedTotalDeals = rulesetUpper.includes('DEALS_3') || rulesetUpper.includes('3_DEAL')
+      ? 3
+      : rulesetUpper.includes('DEALS_2') || rulesetUpper.includes('2_DEAL')
+      ? 2
+      : (dealStartIndices.length > 0 ? dealStartIndices.length : 1);
+    const initialChips = isDealsGame ? parsedTotalDeals * 80 : 0;
+
+    // Track running chip balances across deals for Deals Rummy
+    const runningChips = new Map<string, number>();
+    const totalPenaltyByPlayer = new Map<string, number>();
+    for (const p of rawPlayers) {
+      runningChips.set(p.playerId, initialChips);
+      totalPenaltyByPlayer.set(p.playerId, 0);
+    }
 
     const deals = dealStartIndices.map((startIdx, dIdx) => {
       const endIdx = dIdx + 1 < dealStartIndices.length ? dealStartIndices[dIdx + 1] : events.length;
@@ -385,14 +437,38 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
         } catch {}
       }
 
-      if (!dWinnerId) dWinnerId = winnerId;
+      if (!dWinnerId) dWinnerId = lastDealStoredWinnerId;
       const dTurns = dealEvents.filter((e) => e.eventType === 'TurnChangedEvent').length;
+
+      // Update running chips & cumulative penalty using exact Deals transfer rule (min(chipsBefore, penalty))
+      const chipsBeforeMap = new Map<string, number>();
+      const chipDeltaMap = new Map<string, number>();
+      let potChipsWon = 0;
+      if (isDealsGame) {
+        for (const p of rawPlayers) {
+          const pid = p.playerId;
+          const before = runningChips.get(pid) ?? initialChips;
+          chipsBeforeMap.set(pid, before);
+          if (pid === dWinnerId) continue;
+          const pen = typeof dScores[pid] === 'number' ? Math.max(0, dScores[pid]) : 80;
+          const lost = Math.min(Math.max(0, before), pen);
+          runningChips.set(pid, before - lost);
+          chipDeltaMap.set(pid, -lost);
+          potChipsWon += lost;
+        }
+        if (dWinnerId) {
+          const wBefore = chipsBeforeMap.get(dWinnerId) ?? initialChips;
+          runningChips.set(dWinnerId, wBefore + potChipsWon);
+          chipDeltaMap.set(dWinnerId, potChipsWon);
+        }
+      }
 
       // Build players for this specific deal
       const dealPlayers = rawPlayers.map((p, idx) => {
         const pid = p.playerId;
         const isWinner = pid === dWinnerId;
         const score = typeof dScores[pid] === 'number' ? dScores[pid] : isWinner ? 0 : 80;
+        totalPenaltyByPlayer.set(pid, (totalPenaltyByPlayer.get(pid) ?? 0) + score);
         const status = isWinner ? 'DECLARED' : 'LOST';
 
         let meldGroups: { name: string; type: string; cards: NormalizedCard[] }[] = [];
@@ -414,6 +490,12 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
           meldGroups = buildNonWinnerMelds(p.seatIndex ?? idx, status, gDoc.rulesetId, dCutJokerRankCode);
         }
 
+        const chipsBefore = isDealsGame ? (chipsBeforeMap.get(pid) ?? initialChips) : undefined;
+        const chipDelta = isDealsGame ? (chipDeltaMap.get(pid) ?? 0) : undefined;
+        const chipsAfter = isDealsGame ? (runningChips.get(pid) ?? initialChips) : undefined;
+        const scoreAfter = isPoolGame ? (totalPenaltyByPlayer.get(pid) ?? score) : undefined;
+        const scoreBefore = isPoolGame ? Math.max(0, (scoreAfter ?? 0) - score) : undefined;
+
         return {
           playerId: pid,
           displayName: p.displayName || pid,
@@ -422,6 +504,11 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
           status,
           won: isWinner,
           finalScore: score,
+          scoreBefore,
+          scoreAfter,
+          chipsBefore,
+          chipDelta,
+          chipsAfter,
           finishCard: isWinner ? dFinishCard : null,
           meldGroups,
         };
@@ -439,29 +526,39 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
       };
     });
 
-    // Transactions mapping
-    const txByPlayer = new Map<string, { win: number; refund: number; entry: number; loss: number }>();
-    let treasuryRake = 0;
-    let treasuryBotWin = 0;
-    let treasuryBotLoss = 0;
+    const lastDealWinnerId = deals.length > 0 ? (deals[deals.length - 1].winnerPlayerId || lastDealStoredWinnerId) : lastDealStoredWinnerId;
 
-    for (const t of txs) {
-      const amt = parseFloat(String(t.amount || 0)) || 0;
-      if (t.transactionType === 'PLATFORM_RAKE') {
-        treasuryRake += amt;
-      } else if (t.transactionType === 'BOT_HOUSE_WIN') {
-        treasuryBotWin += amt;
-      } else if (t.transactionType === 'BOT_HOUSE_LOSS') {
-        treasuryBotLoss += amt;
+    // Resolve final chip balance per player (prefer persisted GameDocument chipBalance, fallback to running deal calculation)
+    const finalChipsByPlayer = new Map<string, number>();
+    if (isDealsGame) {
+      const hasStoredChips = rawPlayers.some((p) => typeof p.chipBalance === 'number' && p.chipBalance >= 0);
+      for (const p of rawPlayers) {
+        const pid = p.playerId;
+        const stored = typeof p.chipBalance === 'number' && p.chipBalance >= 0 ? p.chipBalance : null;
+        const computed = runningChips.get(pid) ?? initialChips;
+        finalChipsByPlayer.set(pid, hasStoredChips && stored !== null ? stored : computed);
       }
+    }
 
-      if (!t.playerId) continue;
-      const cur = txByPlayer.get(t.playerId) || { win: 0, refund: 0, entry: 0, loss: 0 };
-      if (t.transactionType === 'GAME_WIN') cur.win += amt;
-      else if (t.transactionType === 'GAME_REFUND') cur.refund += amt;
-      else if (t.transactionType === 'GAME_ENTRY' || t.transactionType === 'GAME_ENTRY_STAKE') cur.entry += amt;
-      else if (t.transactionType === 'BOT_HOUSE_LOSS') cur.loss += amt;
-      txByPlayer.set(t.playerId, cur);
+    // Resolve TRUE tournament/match winner (Deals winner = highest final chips / settlement winner, NEVER blind last-deal winner!)
+    let winnerId = lastDealStoredWinnerId;
+    if (settledHumanWinnerId) {
+      winnerId = settledHumanWinnerId;
+    } else if (isDealsGame && finalChipsByPlayer.size > 0) {
+      let bestPid = '';
+      let bestChips = -1;
+      for (const p of rawPlayers) {
+        const c = finalChipsByPlayer.get(p.playerId) ?? 0;
+        if (c > bestChips) {
+          bestChips = c;
+          bestPid = p.playerId;
+        }
+      }
+      if (bestPid) {
+        winnerId = bestPid;
+      }
+    } else if (settledBotWinnerId) {
+      winnerId = settledBotWinnerId;
     }
 
     const hasBot = rawPlayers.some((p) => p.isBot === true || String(p.playerId || '').startsWith('BOT_'));
@@ -471,60 +568,65 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
     // Platform Net P&L for this match
     let platformProfit = 0;
     if (matchType === 'REAL_VS_REAL') {
-      platformProfit = treasuryRake > 0 ? treasuryRake : 15.0;
+      platformProfit = treasuryRake;
     } else {
-      if (treasuryBotWin > 0 || treasuryBotLoss > 0 || treasuryRake > 0) {
-        platformProfit = treasuryBotWin - treasuryBotLoss + treasuryRake;
-      } else {
-        const isBotWinner = String(winnerId).startsWith('BOT_');
-        platformProfit = isBotWinner ? 40 : -45;
-      }
+      platformProfit = treasuryBotWin - treasuryBotLoss + treasuryRake;
     }
+
+    // Infer per-human entry fee when Pool/Deals escrow debit was linked under a different gameId/tableId
+    const humanLoserCount = rawPlayers.filter((p) => {
+      const pid = p.playerId;
+      const isBotP = Boolean(p.isBot || String(pid).startsWith('BOT_'));
+      return !isBotP && pid !== winnerId;
+    }).length;
+    const isBotWinnerResolved = Boolean(
+      rawPlayers.find((p) => p.playerId === winnerId && (p.isBot || String(p.playerId).startsWith('BOT_')))
+    );
+    const inferredEntryFee = (isPoolGame || isDealsGame) && isBotWinnerResolved && humanLoserCount > 0 && (treasuryBotWin + treasuryRake) > 0
+      ? Math.round(((treasuryBotWin + treasuryRake) / humanLoserCount) * 100) / 100
+      : 0;
 
     // Enrich Player Details for Match Overall
     const enrichedPlayers = rawPlayers.map((p, idx) => {
       const pid = p.playerId;
-      const isWinner = pid === winnerId || Boolean(p.won);
+      const isWinner = pid === winnerId;
+      const lastDealWon = pid === lastDealWinnerId;
       const isBot = Boolean(p.isBot || String(pid).startsWith('BOT_'));
-      const score = typeof p.finalScore === 'number' ? p.finalScore : isWinner ? 0 : 40;
-      const status = p.status || (isWinner ? 'WON' : 'LOST');
+      const score = typeof p.finalScore === 'number' ? p.finalScore : (typeof p.score === 'number' ? p.score : (isWinner ? 0 : 40));
+      const totalPenalty = deals.length > 0 ? (totalPenaltyByPlayer.get(pid) ?? score) : score;
+      const cumulativeScore = isPoolGame ? totalPenalty : undefined;
+      const status = isWinner
+        ? 'WON'
+        : isPoolGame && eliminationLimit > 0 && totalPenalty >= eliminationLimit
+        ? 'ELIMINATED'
+        : (p.status === 'DROPPED' && deals.length <= 1 ? 'DROPPED' : 'LOST');
+      const chipBalance = isDealsGame ? (finalChipsByPlayer.get(pid) ?? initialChips) : undefined;
+      const chipDelta = isDealsGame ? ((chipBalance ?? initialChips) - initialChips) : undefined;
 
       const pTx = txByPlayer.get(pid);
       let netDelta = 0;
-
       if (pTx && (pTx.win > 0 || pTx.refund > 0 || pTx.loss > 0 || pTx.entry > 0)) {
-        if (isWinner) {
-          netDelta = pTx.win > 0 ? pTx.win : isBot ? (treasuryBotWin > 0 ? treasuryBotWin : 14.02) : 14.02;
+        if (isBot) {
+          netDelta = isWinner ? treasuryBotWin : -pTx.loss;
+        } else if (isWinner) {
+          netDelta = isDealsGame || isPoolGame
+            ? pTx.win - pTx.entry
+            : pTx.win;
         } else {
-          if (isBot) {
-            netDelta = -(pTx.loss > 0 ? pTx.loss : (score > 0 ? score * 0.1 : 4.0));
-          } else {
-            // Human loser: Entry stake minus refund = net loss
-            const entry = pTx.entry > 0 ? pTx.entry : 10.0;
-            const netLoss = pTx.refund > 0 ? Math.max(1.0, entry - pTx.refund) : (score > 0 ? score * 0.1 : 6.0);
-            netDelta = -netLoss;
-          }
+          const entry = pTx.entry > 0 ? pTx.entry : inferredEntryFee;
+          const netLoss = Math.max(0, entry - pTx.refund);
+          netDelta = -netLoss;
         }
-      } else {
-        // Fallback rule calculation
-        if (isWinner) {
-          netDelta = isBot && treasuryBotWin > 0 ? treasuryBotWin : 14.02;
-        } else {
-          netDelta = -(score > 0 ? Math.min(8.0, score * 0.1) : 4.0);
-        }
+      } else if (isBot && isWinner && treasuryBotWin > 0) {
+        netDelta = treasuryBotWin;
+      } else if (!isBot && !isWinner && inferredEntryFee > 0) {
+        netDelta = -inferredEntryFee;
       }
 
-      // Ensure winner is positive and loser is negative
-      if (isWinner) {
-        netDelta = Math.abs(netDelta);
-      } else {
-        netDelta = -Math.abs(netDelta);
-      }
-
-      // Melds for this player
+      // Melds for this player (only show declaring winner's melds when they actually won the last deal)
       let meldGroups: { name: string; type: string; cards: NormalizedCard[] }[] = [];
-
-      if (isWinner && winnerMelds.length > 0) {
+      const showWinnerMelds = (lastDealWon || (!isDealsGame && isWinner)) && winnerMelds.length > 0;
+      if (showWinnerMelds) {
         meldGroups = winnerMelds.map((cards, mIdx) => {
           let meldType = 'Group ' + (mIdx + 1);
           if (mIdx === 0) meldType = 'Pure Sequence';
@@ -550,13 +652,29 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
         seatIndex: p.seatIndex ?? idx,
         status,
         won: isWinner,
-        finalScore: score,
+        lastDealWon,
+        finalScore: (isDealsGame || isPoolGame) && deals.length > 1 ? totalPenalty : score,
+        lastDealScore: score,
+        totalPenalty,
+        cumulativeScore,
+        chipBalance,
+        initialChips: isDealsGame ? initialChips : undefined,
+        chipDelta,
         netDelta: Math.round(netDelta * 100) / 100,
         refund: pTx?.refund || 0,
         meldGroups,
-        finishCard: isWinner ? finishCard : null,
+        finishCard: showWinnerMelds ? finishCard : null,
       };
     });
+
+    if (isDealsGame) {
+      enrichedPlayers.sort((a, b) => (b.chipBalance ?? 0) - (a.chipBalance ?? 0));
+    } else if (isPoolGame) {
+      enrichedPlayers.sort((a, b) => {
+        if (a.won !== b.won) return a.won ? -1 : 1;
+        return (a.cumulativeScore ?? 0) - (b.cumulativeScore ?? 0);
+      });
+    }
 
     res.json({
       success: true,
@@ -564,6 +682,10 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
         gameId: gid,
         tableId: gDoc.tableId || 'N/A',
         rulesetId: gDoc.rulesetId || 'POINTS_13',
+        isDealsGame,
+        isPoolGame,
+        eliminationLimit: isPoolGame ? eliminationLimit : undefined,
+        initialChips: isDealsGame ? initialChips : undefined,
         status: gDoc.status || 'COMPLETED',
         startedAt: gDoc.startedAt,
         finishedAt: gDoc.finishedAt,
@@ -571,6 +693,7 @@ export async function getGameDetails(req: Request, res: Response): Promise<void>
         totalTurns: gDoc.totalTurns || 0,
         totalDeals: deals.length > 0 ? deals.length : 1,
         winnerPlayerId: winnerId,
+        lastDealWinnerId,
         matchType,
         playerCount,
         platformProfit: Math.round(platformProfit * 100) / 100,

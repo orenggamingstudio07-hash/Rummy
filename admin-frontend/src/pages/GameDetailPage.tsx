@@ -93,10 +93,19 @@ export const GameDetailPage: React.FC = () => {
   const isProfitNeg = (summary.platformProfit ?? 0) < 0;
 
   // Active deal details if a specific deal is selected
+  const isDealsGame = Boolean(summary.isDealsGame || String(summary.rulesetId || '').toUpperCase().includes('DEALS'));
+  const isPoolGame = Boolean(summary.isPoolGame || String(summary.rulesetId || '').toUpperCase().includes('POOL'));
+  const eliminationLimit = summary.eliminationLimit || (String(summary.rulesetId || '').includes('201') ? 201 : 101);
   const activeDeal = typeof selectedDeal === 'number' && deals[selectedDeal] ? deals[selectedDeal] : null;
   const activeCutJoker = activeDeal ? activeDeal.cutJoker : summary.cutJoker;
   const activeWinnerId = activeDeal ? activeDeal.winnerPlayerId : summary.winnerPlayerId;
   const activePlayers = activeDeal ? activeDeal.players : players;
+  const displayNameFor = (pid?: string) => {
+    if (!pid) return 'N/A';
+    const found = players.find((pl) => pl.playerId === pid);
+    return found?.displayName || pid;
+  };
+  const matchWinnerPlayer = players.find((pl) => pl.playerId === summary.winnerPlayerId);
 
   return (
     <div style={{ maxWidth: '1400px', margin: '0 auto', paddingBottom: '24px' }}>
@@ -243,11 +252,28 @@ export const GameDetailPage: React.FC = () => {
 
           <div>
             <div style={{ fontSize: '9.5px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>
-              {activeDeal ? `Deal ${activeDeal.dealNumber} Winner` : 'Tournament Winner'}
+              {activeDeal
+                ? `Deal ${activeDeal.dealNumber} Winner`
+                : isDealsGame
+                ? 'Tournament Winner (Highest Chips)'
+                : isPoolGame
+                ? `Tournament Winner (Lowest Score / ${eliminationLimit})`
+                : 'Tournament Winner'}
             </div>
             <div className="font-mono" style={{ fontSize: '13.5px', fontWeight: 700, color: 'var(--accent-gold)' }}>
-              {activeWinnerId || 'N/A'}
+              {activeDeal
+                ? displayNameFor(activeWinnerId)
+                : isDealsGame
+                ? `${displayNameFor(activeWinnerId)}${typeof matchWinnerPlayer?.chipBalance === 'number' ? ` · ${matchWinnerPlayer.chipBalance} chips` : ''}`
+                : isPoolGame
+                ? `${displayNameFor(activeWinnerId)}${typeof matchWinnerPlayer?.cumulativeScore === 'number' ? ` · ${matchWinnerPlayer.cumulativeScore}/${eliminationLimit} pts` : ''}`
+                : activeWinnerId || 'N/A'}
             </div>
+            {!activeDeal && isDealsGame && summary.lastDealWinnerId && summary.lastDealWinnerId !== summary.winnerPlayerId && (
+              <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', marginTop: '1px' }}>
+                Last deal won by {displayNameFor(summary.lastDealWinnerId)} (lost on total chips)
+              </div>
+            )}
           </div>
 
           <div className="kpi-card-delta" style={{ color: 'var(--text-muted)', justifyContent: 'space-between', marginTop: '3px', fontSize: '10.5px' }}>
@@ -430,7 +456,7 @@ export const GameDetailPage: React.FC = () => {
                       className={`badge ${p.status === 'DROPPED' ? 'badge-amber' : 'badge-rose'}`}
                       style={{ fontSize: '9px', padding: '1px 5px' }}
                     >
-                      {p.status}
+                      {!activeDeal && isDealsGame && p.lastDealWon ? 'LOST (Won Last Deal)' : p.status}
                     </span>
                   )}
 
@@ -439,10 +465,86 @@ export const GameDetailPage: React.FC = () => {
                   </span>
                 </div>
 
-                {/* Right Info: Penalty Score & Outcome */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                {/* Right Info: Chips (Deals), Penalty Score & Outcome */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+                  {isDealsGame && !activeDeal && typeof p.chipBalance === 'number' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ fontSize: '10px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Chips Left:</span>
+                      <strong
+                        className="font-mono"
+                        style={{
+                          fontSize: '13px',
+                          color: isWinner ? 'var(--accent-emerald)' : 'var(--text-main)',
+                        }}
+                      >
+                        {p.chipBalance}
+                      </strong>
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          color: (p.chipDelta ?? 0) > 0 ? 'var(--accent-emerald)' : (p.chipDelta ?? 0) < 0 ? 'var(--accent-rose)' : 'var(--text-dim)',
+                        }}
+                      >
+                        ({(p.chipDelta ?? 0) > 0 ? '+' : ''}{p.chipDelta ?? 0})
+                      </span>
+                    </div>
+                  )}
+
+                  {isDealsGame && activeDeal && typeof p.chipsAfter === 'number' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ fontSize: '10px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Chips:</span>
+                      <strong className="font-mono" style={{ fontSize: '12px', color: 'var(--text-main)' }}>
+                        {p.chipsBefore} → {p.chipsAfter}
+                      </strong>
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: '10.5px',
+                          fontWeight: 700,
+                          color: (p.chipDelta ?? 0) > 0 ? 'var(--accent-emerald)' : (p.chipDelta ?? 0) < 0 ? 'var(--accent-rose)' : 'var(--text-dim)',
+                        }}
+                      >
+                        ({(p.chipDelta ?? 0) > 0 ? '+' : ''}{p.chipDelta ?? 0})
+                      </span>
+                    </div>
+                  )}
+
+                  {isPoolGame && !activeDeal && typeof p.cumulativeScore === 'number' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ fontSize: '10px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Pool Total:</span>
+                      <strong
+                        className="font-mono"
+                        style={{
+                          fontSize: '13px',
+                          color: isWinner ? 'var(--accent-emerald)' : p.cumulativeScore >= eliminationLimit ? 'var(--accent-rose)' : 'var(--accent-amber)',
+                        }}
+                      >
+                        {p.cumulativeScore} / {eliminationLimit}
+                      </strong>
+                    </div>
+                  )}
+
+                  {isPoolGame && activeDeal && typeof p.scoreAfter === 'number' && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <span style={{ fontSize: '10px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Total:</span>
+                      <strong
+                        className="font-mono"
+                        style={{
+                          fontSize: '12px',
+                          color: p.scoreAfter >= eliminationLimit ? 'var(--accent-rose)' : 'var(--text-main)',
+                        }}
+                      >
+                        {p.scoreBefore} → {p.scoreAfter} / {eliminationLimit}
+                      </strong>
+                    </div>
+                  )}
+
                   <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <span style={{ fontSize: '10px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>Penalty:</span>
+                    <span style={{ fontSize: '10px', color: 'var(--text-dim)', textTransform: 'uppercase' }}>
+                      {(isDealsGame || isPoolGame) && !activeDeal && deals.length > 1 ? 'Total Penalty:' : 'Penalty:'}
+                    </span>
                     <strong
                       className="font-mono"
                       style={{

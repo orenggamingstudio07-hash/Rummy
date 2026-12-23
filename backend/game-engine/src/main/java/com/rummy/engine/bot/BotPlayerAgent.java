@@ -943,11 +943,18 @@ public final class BotPlayerAgent implements PlayerAgent {
         List<CardInstance> hand = view.hand();
         TwentyOneCardBotSolver solver21 = new TwentyOneCardBotSolver(hand, cutCard);
         TwentyOneCardBotSolver.Evaluation baseline = solver21.evaluate(solver21.fullMask());
-        RiskProfile risk = computeRiskProfile(view, rules, cutCard);
+        RiskProfile risk = computeRiskProfile(view, rules, cutCard, baseline.pureCount() >= 3);
         int printedPerDeck = rules != null ? rules.getPrintedJokersPerDeck() : 2;
         List<Card> knownOpponentCards = knownOpponentHeldCards();
         BotInference.UnseenDeck unseenDeck = BotInference.UnseenDeck.from(
                 hand, view.discardHistory(), knownOpponentCards, cutCard, deckCount, printedPerDeck);
+
+        // When hand is capped at max penalty (e.g. >= 120 pts in 21-Card) and lacks 3 pure sequences,
+        // shaving 150 -> 140 saves 0 cash: maximize pure-sequence/Tunnela formation instead of shedding connectors.
+        int maxPenalty = rules != null ? rules.getMaximumPenalty() : 120;
+        int fullRawPts = hand.stream().mapToInt(ci -> ci.getCard().points(cutCard)).sum();
+        boolean prioritizePureForCap = difficulty == BotDifficulty.HARD
+                && baseline.pureCount() < 3 && fullRawPts >= maxPenalty;
 
         Card forbiddenCard = null;
         if (forbiddenCardId != null) {
@@ -979,18 +986,36 @@ public final class BotPlayerAgent implements PlayerAgent {
             connectorPool.add(c);
 
             int connScore = HandEvaluator.calculateConnectorScore(
-                    c, connectorPool, hand, cutCard, view.discardHistory(), deckCount, true);
+                    c, connectorPool, hand, knownOpponentCards, cutCard, view.discardHistory(), deckCount,
+                    true, eval.pureCount() < 3);
             if (eval.pureCount() < 3 && connScore >= 10) {
                 connScore += 8;
             }
             double rolloutBonus = difficulty == BotDifficulty.HARD
-                    ? BotInference.oneDrawExpectationBonus21(eval, freeOnly, unseenDeck, cutCard)
+                    ? BotInference.oneDrawExpectationBonus21(
+                            eval, freeOnly,
+                            (eval.pureCount() >= 3 && eval.unmeldedCount() == 1) ? eval.melds() : List.of(),
+                            unseenDeck, cutCard)
                     : 0.0;
             double oneAwayBonus = (eval.pureCount() >= 3 && eval.unmeldedCount() <= 2 && rolloutBonus <= 0.0) ? -14.0 : 0.0;
             double dangerAdj = dangerAdjustment(c, nextPlayerId, risk.dangerWeight);
-            double extraHighCardShed = risk.extraPointsWeight * c.getCard().points(cutCard);
+            double extraPtsWeight = (prioritizePureForCap && eval.pureCount() < 3) ? 0.0 : risk.extraPointsWeight;
+            double extraHighCardShed = extraPtsWeight * c.getCard().points(cutCard);
+            double breakPenalty = 0.0;
+            if (difficulty == BotDifficulty.HARD) {
+                if (eval.pureCount() < Math.min(3, baseline.pureCount())) {
+                    breakPenalty += 1000.0;
+                }
+                if (eval.unmeldedCount() - baseline.unmeldedCount() >= 2) {
+                    breakPenalty += 250.0;
+                }
+            }
+            double safeTiebreak = (difficulty == BotDifficulty.HARD)
+                    ? BotInference.neighborhoodSafetyBonus(c, unseenDeck, cutCard)
+                    : 0.0;
 
-            double totalCost = eval.cost() + connScore + dangerAdj + oneAwayBonus + rolloutBonus - extraHighCardShed;
+            double totalCost = eval.cost() + breakPenalty + connScore + dangerAdj + oneAwayBonus + rolloutBonus
+                    - safeTiebreak - extraHighCardShed;
             if (totalCost < bestCost) {
                 bestCost = totalCost;
                 best = c;

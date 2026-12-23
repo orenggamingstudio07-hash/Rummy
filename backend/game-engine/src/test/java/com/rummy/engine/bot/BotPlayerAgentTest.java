@@ -1662,4 +1662,70 @@ class BotPlayerAgentTest {
 
         assertThat(bot.decideAction(drawView, rules)).isInstanceOf(DropCommand.class);
     }
+
+    @Test
+    @DisplayName("21-Card oneDrawExpectationBonus21 detects meld-extension outs and dead traps on 1-card leftover")
+    void testTwentyOneCardOneCardLeftoverExtensionOuts() {
+        Card cut = Card.of(Suit.CLUBS, Rank.ACE);
+        List<com.rummy.engine.rules.CardGroup> melds = List.of(
+                com.rummy.engine.rules.CardGroup.of(card(Suit.HEARTS, Rank.FOUR, "h4"), card(Suit.HEARTS, Rank.FIVE, "h5"), card(Suit.HEARTS, Rank.SIX, "h6"))
+        );
+        BotInference.UnseenDeck liveDeck = BotInference.UnseenDeck.from(List.of(), List.of(), cut, 3, 2);
+        TwentyOneCardBotSolver.Evaluation eval1Left = new TwentyOneCardBotSolver.Evaluation(
+                10, 1, 1, 3, 0, melds);
+        double liveBonus = BotInference.oneDrawExpectationBonus21(eval1Left, List.of(), melds, liveDeck, cut);
+        assertThat(liveBonus).isNegative();
+
+        // Exhaust all 3H, 7H, and all 3-deck wild/printed jokers -> dead trap penalty (+8.0)
+        List<CardInstance> exhausted = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            exhausted.add(card(Suit.HEARTS, Rank.THREE, "h3_" + i));
+            exhausted.add(card(Suit.HEARTS, Rank.SEVEN, "h7_" + i));
+            for (Suit s : Suit.values()) exhausted.add(card(s, Rank.ACE, "a_" + s + "_" + i));
+        }
+        for (int i = 0; i < 6; i++) exhausted.add(new CardInstance("pj_" + i, Card.printedJoker(), 1));
+        BotInference.UnseenDeck deadDeck = BotInference.UnseenDeck.from(List.of(), exhausted, cut, 3, 2);
+        assertThat(BotInference.oneDrawExpectationBonus21(eval1Left, List.of(), melds, deadDeck, cut)).isEqualTo(8.0);
+    }
+
+    @Test
+    @DisplayName("21-Card HARD bot refuses to break its completed pure sequence or set just to avoid feeding opponent")
+    void testTwentyOneCardDangerDoesNotBreakPureSequenceOrSet() {
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_21", "Pro21", BotDifficulty.HARD, neverHesitates());
+        bot.recordOpponentPick("NEXT", Card.of(Suit.HEARTS, Rank.SEVEN));
+        bot.recordOpponentPick("NEXT", Card.of(Suit.HEARTS, Rank.EIGHT));
+
+        List<CardInstance> hand22 = List.of(
+                // 3 pure sequences (9 cards)
+                card(Suit.CLUBS, Rank.TWO, "2C"), card(Suit.CLUBS, Rank.THREE, "3C"), card(Suit.CLUBS, Rank.FOUR, "4C"),
+                card(Suit.SPADES, Rank.TWO, "2S"), card(Suit.SPADES, Rank.THREE, "3S"), card(Suit.SPADES, Rank.FOUR, "4S"),
+                card(Suit.DIAMONDS, Rank.TWO, "2D"), card(Suit.DIAMONDS, Rank.THREE, "3D"), card(Suit.DIAMONDS, Rank.FOUR, "4D"),
+                // Completed set (3 cards)
+                card(Suit.HEARTS, Rank.NINE, "9H"), card(Suit.CLUBS, Rank.NINE, "9C"), card(Suit.DIAMONDS, Rank.NINE, "9D"),
+                // Completed set 2 (3 cards)
+                card(Suit.SPADES, Rank.JACK, "JS"), card(Suit.HEARTS, Rank.JACK, "JH"), card(Suit.CLUBS, Rank.JACK, "JC"),
+                // Completed set 3 (3 cards)
+                card(Suit.SPADES, Rank.TEN, "TS"), card(Suit.HEARTS, Rank.TEN, "TH"), card(Suit.DIAMONDS, Rank.TEN, "TD"),
+                // Loose non-winning remainder + hot 6H
+                card(Suit.DIAMONDS, Rank.QUEEN, "QD"), card(Suit.CLUBS, Rank.QUEEN, "QC"),
+                card(Suit.SPADES, Rank.KING, "KS"),
+                card(Suit.HEARTS, Rank.SIX, "6H_HOT")
+        );
+        PlayerGameView.OpponentView nextOpp = new PlayerGameView.OpponentView(
+                "NEXT", "Opp", 1, PlayerStatus.ACTIVE, 21, 0, 0, false, false, List.of(), 0L, null);
+        PlayerGameView view = new PlayerGameView(
+                "T21", "G21", "BOT_21", GameStatus.IN_PROGRESS, 3L,
+                hand22, List.of(nextOpp), null, card(Suit.DIAMONDS, Rank.ACE, "CUT_A"), 80,
+                "BOT_21", TurnPhase.AWAITING_DISCARD, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "RUMMY_21", 1, 0, 0, true, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 1, 0L, true, "6H_HOT", false
+        );
+
+        GameCommand cmd = bot.decideAction(view, new com.rummy.engine.rules.TwentyOneCardRummyRules());
+        assertThat(cmd).isInstanceOf(DiscardCommand.class);
+        assertThat(((DiscardCommand) cmd).cardInstanceId()).isNotIn(
+                "2C", "3C", "4C", "2S", "3S", "4S", "2D", "3D", "4D",
+                "9H", "9C", "9D", "JS", "JH", "JC", "TS", "TH", "TD");
+    }
 }

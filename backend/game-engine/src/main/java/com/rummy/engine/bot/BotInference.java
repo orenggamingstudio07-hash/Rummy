@@ -312,6 +312,28 @@ final class BotInference {
                 freeCards, deck, cutJoker, true, hasThreePures, pureWeight, secondaryWeight, oneAway, 45.0);
     }
 
+    static double oneDrawExpectationBonus21(
+            TwentyOneCardBotSolver.Evaluation eval,
+            List<CardInstance> freeCards,
+            List<CardGroup> groups,
+            UnseenDeck deck,
+            Card cutJoker
+    ) {
+        if (eval == null || deck == null) {
+            return 0.0;
+        }
+        if (eval.pureCount() >= 3 && eval.unmeldedCount() == 1 && groups != null && !groups.isEmpty()) {
+            double extOuts = countMeldExtensionOuts(groups, deck, cutJoker);
+            double jokerOuts = deck.remainingWildJokers() * 0.85;
+            double finishOuts = extOuts + jokerOuts;
+            if (finishOuts <= 0.5) {
+                return 8.0;
+            }
+            return -Math.min(14.0, finishOuts * 1.45);
+        }
+        return oneDrawExpectationBonus21(eval, freeCards, deck, cutJoker);
+    }
+
     private static double computeExpectationBonus(
             List<CardInstance> freeCards,
             UnseenDeck deck,
