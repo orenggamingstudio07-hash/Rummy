@@ -169,14 +169,14 @@ class BotPlayerAgentTest {
     }
 
     @Test
-    @DisplayName("Heads-up bot middle-drops a hopeless hand late in the deal")
+    @DisplayName("Heads-up Points HARD bot middle-drops a hopeless 0-pure 0-joker hand at turn 4")
     void testBotMiddleDropsHopelessHandLater() {
         BotPlayerAgent bot = new BotPlayerAgent("BOT_1", "Computer", BotDifficulty.HARD, neverHesitates());
 
         GameCommand cmd = null;
-        for (int turn = 1; turn <= 8; turn++) {
+        for (int turn = 1; turn <= 4; turn++) {
             cmd = bot.decideAction(hopelessTurnView(turn > 1, 0, 0), rules);
-            if (turn < 8) {
+            if (turn < 4) {
                 assertThat(cmd).as("turn %d", turn).isInstanceOf(DrawCommand.class);
             }
         }
@@ -1762,5 +1762,60 @@ class BotPlayerAgentTest {
 
         assertThat(bot.decideAction(drawView, new com.rummy.engine.rules.TwentyOneCardRummyRules()))
                 .isInstanceOf(DropCommand.class);
+    }
+
+    @Test
+    @DisplayName("13-Card HARD bot takes heads-up Turn-4 middle drop with 0 pure, 0 jokers, >= 60 pts, and <= 1 connector")
+    void testHeadsUpTurn4ZeroJokerMiddleDrop() {
+        BotPlayerAgent bot = new BotPlayerAgent("BOT_HU", "ProHU", BotDifficulty.HARD, neverHesitates());
+        List<CardInstance> brick13 = List.of(
+                card(Suit.SPADES, Rank.TWO, "s2"), card(Suit.SPADES, Rank.FIVE, "s5"), card(Suit.SPADES, Rank.NINE, "s9"),
+                card(Suit.SPADES, Rank.KING, "sK"),
+                card(Suit.HEARTS, Rank.THREE, "h3"), card(Suit.HEARTS, Rank.SEVEN, "h7"), card(Suit.HEARTS, Rank.QUEEN, "hQ"),
+                card(Suit.DIAMONDS, Rank.FOUR, "d4"), card(Suit.DIAMONDS, Rank.EIGHT, "d8"), card(Suit.DIAMONDS, Rank.JACK, "dJ"),
+                card(Suit.CLUBS, Rank.THREE, "c3"), card(Suit.CLUBS, Rank.TEN, "cT"), card(Suit.CLUBS, Rank.ACE, "cA")
+        );
+        PlayerGameView opp = new PlayerGameView(
+                "T_HU", "G_HU", "BOT_HU", GameStatus.IN_PROGRESS, 4L,
+                brick13,
+                List.of(new PlayerGameView.OpponentView("O1", "Pro", 1, PlayerStatus.ACTIVE, 13, 0, 0, false, false, List.of(), 0L, null)),
+                card(Suit.CLUBS, Rank.TWO, "open"), card(Suit.CLUBS, Rank.SIX, "cut6"), 80,
+                "BOT_HU", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                "POINTS_13", 1, 0, 0, true, List.of(), List.of(), null, null, 0,
+                false, 0, 0, List.of(), 4, 0L, true, null, false
+        );
+        // Simulate turns 1..3 so decideAction evaluates Turn 4
+        var rules = new com.rummy.engine.rules.PointsRummyRules();
+        for (int t = 1; t <= 3; t++) {
+            PlayerGameView earlier = new PlayerGameView(
+                    "T_HU", "G_HU", "BOT_HU", GameStatus.IN_PROGRESS, t,
+                    brick13, opp.opponents(), opp.topDiscard(), opp.cutJoker(), 80,
+                    "BOT_HU", TurnPhase.AWAITING_DRAW, Instant.now().plusSeconds(30), true,
+                    null, List.of(), 0, PlayerStatus.ACTIVE, List.of(), 0,
+                    "POINTS_13", 1, 0, 0, true, List.of(), List.of(), null, null, 0,
+                    false, 0, 0, List.of(), t, 0L, true, null, false
+            );
+            assertThat(bot.decideAction(earlier, rules)).isInstanceOf(DrawCommand.class);
+        }
+        assertThat(bot.decideAction(opp, rules)).isInstanceOf(DropCommand.class);
+    }
+
+    @Test
+    @DisplayName("Recency-weighted heatmap danger scores recent opponent pickups higher than stale ones")
+    void testHeatmapDangerRecencyWeightsRecentPickHigher() {
+        CardInstance candidateNearOld = card(Suit.SPADES, Rank.SIX, "c6s");
+        CardInstance candidateNearNew = card(Suit.HEARTS, Rank.SIX, "c6h");
+        java.util.Map<String, java.util.Set<Card>> picks = java.util.Map.of("OPP", java.util.Set.of(
+                Card.of(Suit.SPADES, Rank.FIVE),
+                Card.of(Suit.HEARTS, Rank.FIVE)
+        ));
+        java.util.Map<String, java.util.Map<Card, Integer>> seqs = java.util.Map.of("OPP", java.util.Map.of(
+                Card.of(Suit.SPADES, Rank.FIVE), 1,   // stale (age = 15 >= 12 -> 0.70x)
+                Card.of(Suit.HEARTS, Rank.FIVE), 15   // recent (age = 1 <= 4 -> 1.35x)
+        ));
+        int staleDanger = BotInference.heatmapDangerRecency(candidateNearOld, picks, seqs, 16, "OPP", true);
+        int recentDanger = BotInference.heatmapDangerRecency(candidateNearNew, picks, seqs, 16, "OPP", true);
+        assertThat(recentDanger).isGreaterThan(staleDanger);
     }
 }

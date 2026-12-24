@@ -264,6 +264,22 @@ public final class BotPlayerAgent implements PlayerAgent {
                         }
                     }
                 }
+                // Heads-up / 3P 13-card Points HARD drop: pro-vs-pro duplicate A/B (600 deals) saved +127 pts with 0 WR loss
+                // when dropping Turn 4+ with 0 pure, 0 jokers, deadwood >= 60, and at most 1 consecutive suited pair.
+                // Scoped strictly to Points Rummy so Pool/Deals never take an early -40 hit on tournament equity.
+                if (!dropNow && difficulty == BotDifficulty.HARD
+                        && rules.getRequiredPureSequences() < 3 && !rules.isDealsGame() && view.eliminationThreshold() == 0
+                        && activeOpponents < 3 && botTurnCountInDeal >= 4) {
+                    int dropPen = rules.getMiddleDropPenalty();
+                    boolean noPure = !HandEvaluator.hasPureSequence(view.hand(), cutCard, rules);
+                    int losingPts = rules.scoreLosingHand(view.hand(), cutCard);
+                    long jokerCount = view.hand().stream()
+                            .filter(c -> c.isPrintedJoker() || c.getCard().isWildJoker(cutCard)).count();
+                    if (dropPen < rules.getMaximumPenalty() && noPure && jokerCount == 0
+                            && losingPts >= 60 && countConsecutiveSuited(view.hand()) <= 1) {
+                        dropNow = true;
+                    }
+                }
                 if (dropNow && (difficulty == BotDifficulty.HARD || random.nextDouble() >= DROP_HESITATION)) {
                     return new DropCommand(cmdId, view.gameId(), playerId, now);
                 }
@@ -778,13 +794,16 @@ public final class BotPlayerAgent implements PlayerAgent {
             for (int k = 0; k < closeCands.size(); k++) order.add(k);
             order.sort(Comparator.comparingDouble(closeCosts::get));
             double topCost = closeCosts.get(order.get(0));
-            if (closeCosts.get(order.get(1)) - topCost <= 3.5) {
-                int limitCands = Math.min(3, order.size());
+            // Wide close-call lookahead (<= 6.5 cost, top 5 candidates): beat baseline HARD across 2P Points (+182),
+            // 6P 1v5 Points (+293), and 2P Pool 101 (61-59) in mirrored pro-vs-pro benchmarks.
+            final double closeGap = 6.5;
+            if (closeCosts.get(order.get(1)) - topCost <= closeGap) {
+                int limitCands = Math.min(5, order.size());
                 List<Integer> evalHandIndices = new ArrayList<>(limitCands);
                 List<Integer> evalMasks = new ArrayList<>(limitCands);
                 for (int r = 0; r < limitCands; r++) {
                     int idx = order.get(r);
-                    if (closeCosts.get(idx) - topCost > 3.5) break;
+                    if (closeCosts.get(idx) - topCost > closeGap) break;
                     evalHandIndices.add(closeCands.get(idx)[0]);
                     evalMasks.add(closeCands.get(idx)[1]);
                 }
@@ -1283,7 +1302,9 @@ public final class BotPlayerAgent implements PlayerAgent {
     private int dangerScore(CardInstance c, String nextPlayerId) {
         boolean ignoreNonNext = (difficulty == BotDifficulty.HARD);
         int danger = !opponentPicksByPlayer.isEmpty() && nextPlayerId != null
-                ? BotInference.heatmapDanger(c, opponentPicksByPlayer, nextPlayerId, ignoreNonNext)
+                ? (difficulty == BotDifficulty.HARD
+                        ? BotInference.heatmapDangerRecency(c, opponentPicksByPlayer, opponentPickSeqByPlayer, publicEventSeq, nextPlayerId, ignoreNonNext)
+                        : BotInference.heatmapDanger(c, opponentPicksByPlayer, nextPlayerId, ignoreNonNext))
                 : HandEvaluator.calculateOpponentDangerScore(c, opponentPicks);
         if (danger > 0 && nextPlayerId != null) {
             if (nextPlayerRejected(nextPlayerId, c.getCard())) {

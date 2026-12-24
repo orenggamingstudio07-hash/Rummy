@@ -540,6 +540,62 @@ final class BotInference {
         return maxDanger;
     }
 
+    static int heatmapDangerRecency(
+            CardInstance candidate,
+            Map<String, Set<Card>> picksByPlayer,
+            Map<String, Map<Card, Integer>> pickSeqByPlayer,
+            int currentSeq,
+            String nextPlayerId,
+            boolean ignoreNonNext
+    ) {
+        if (candidate == null || candidate.isPrintedJoker() || picksByPlayer == null || picksByPlayer.isEmpty()) {
+            return 0;
+        }
+        Card card = candidate.getCard();
+        int maxDanger = 0;
+
+        for (Map.Entry<String, Set<Card>> entry : picksByPlayer.entrySet()) {
+            String oppId = entry.getKey();
+            Set<Card> picks = entry.getValue();
+            if (picks == null || picks.isEmpty()) continue;
+
+            boolean isNext = nextPlayerId != null && nextPlayerId.equals(oppId);
+            if (ignoreNonNext && !isNext) continue;
+            double baseMult = isNext ? 2.5 : 0.85;
+            Map<Card, Integer> seqs = pickSeqByPlayer != null ? pickSeqByPlayer.getOrDefault(oppId, Map.of()) : Map.of();
+
+            int suitNearCount = 0;
+            int localDanger = 0;
+            for (Card pick : picks) {
+                if (pick == null || pick.isPrintedJoker()) continue;
+                int age = Math.max(0, currentSeq - seqs.getOrDefault(pick, currentSeq));
+                double recMult = age <= 4 ? 1.35 : (age >= 12 ? 0.70 : 1.0);
+                if (card.suit() == pick.suit()) {
+                    int d = Math.min(
+                            Math.abs(card.rank().getOrder() - pick.rank().getOrder()),
+                            Math.abs(card.rank().getAceHighOrder() - pick.rank().getAceHighOrder())
+                    );
+                    if (d == 1) {
+                        suitNearCount++;
+                        localDanger = Math.max(localDanger, (int) Math.round(40 * recMult));
+                    } else if (d == 2) {
+                        suitNearCount++;
+                        localDanger = Math.max(localDanger, (int) Math.round(20 * recMult));
+                    } else if (d == 3) {
+                        suitNearCount++;
+                    }
+                } else if (card.rank() == pick.rank()) {
+                    localDanger = Math.max(localDanger, (int) Math.round(25 * recMult));
+                }
+            }
+            if (suitNearCount >= 2 && localDanger > 0) {
+                localDanger = (int) Math.round(localDanger * 1.2);
+            }
+            maxDanger = Math.max(maxDanger, (int) Math.round(localDanger * baseMult));
+        }
+        return maxDanger;
+    }
+
     /**
      * Checks whether any opponent threw a low/medium card (&lt;= 5 pts) on turn 5+, signalling a near-show hand.
      */
